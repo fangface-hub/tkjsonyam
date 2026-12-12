@@ -1,7 +1,9 @@
 import pytest
 from jsonschema.exceptions import SchemaError
 
-from tkjsonyaml.schema import schema_enums, validate_data, validate_schema
+from tkjsonyaml.schema import (
+    schema_default, schema_enums, schema_properties, validate_data, validate_schema,
+)
 
 
 def test_schema_enums_support_nested_properties_and_array_items():
@@ -39,3 +41,42 @@ def test_schema_validation_uses_jsonschema():
 
     with pytest.raises(SchemaError):
         validate_schema({"type": "not-a-jsonschema-type"})
+
+
+def test_suggestions_follow_references_array_positions_and_required_properties():
+    schema = {
+        "$defs": {
+            "item": {
+                "type": "object",
+                "required": ["name", "enabled"],
+                "properties": {
+                    "name": {"enum": ["first", "second"]},
+                    "enabled": {"type": "boolean", "default": True},
+                },
+            }
+        },
+        "properties": {
+            "items": {"type": "array", "items": {"$ref": "#/$defs/item"}},
+            "tuple": {
+                "prefixItems": [{"const": "first"}],
+                "items": {"type": "integer"},
+            },
+        },
+    }
+
+    assert schema_properties(schema, ("items", 0)) == ["name", "enabled"]
+    assert schema_default(schema, ("items", 0)) == {"name": "first", "enabled": True}
+    assert schema_default(schema, ("tuple", 0)) == "first"
+    assert schema_default(schema, ("tuple", 1)) == 0
+
+
+def test_recursive_schema_suggestion_is_bounded():
+    schema = {
+        "type": "object",
+        "required": ["next"],
+        "properties": {"next": {"$ref": "#"}},
+    }
+    value = schema_default(schema, ())
+    for _ in range(12):
+        value = value["next"]
+    assert value is None

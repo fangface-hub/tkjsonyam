@@ -2,7 +2,9 @@ import os
 import pytest
 
 tk = pytest.importorskip("tkinter")
+from jsonschema.exceptions import SchemaError
 from tkjsonyaml import JsonYamlEditor
+from tkjsonyaml.editor import _AddDialog
 
 
 pytestmark = pytest.mark.skipif(
@@ -32,4 +34,152 @@ def test_enum_values_are_enforced_and_written_to_document():
 
     assert display == '"fast"'
     assert editor.data["mode"] == "fast"
+    root.destroy()
+
+
+def test_structure_edits_validate_and_preserve_yaml_comments():
+    root = tk.Tk()
+    root.withdraw()
+    editor = JsonYamlEditor(
+        root,
+        document_format="yaml",
+        schema={
+            "type": "object",
+            "required": ["items"],
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {"type": "integer"},
+                    "maxItems": 2,
+                }
+            },
+            "additionalProperties": False,
+        },
+    )
+    editor.loads("# keep this\nitems: [1]\n")
+    editor._add_value(("items",), None, 2)
+    assert editor.data["items"] == [1, 2]
+    with pytest.raises(ValueError):
+        editor._add_value(("items",), None, 3)
+    with pytest.raises(ValueError):
+        editor._delete_value(("items",))
+    with pytest.raises(ValueError):
+        editor._add_value((), "extra", 1)
+    editor._delete_value(("items", 0))
+    assert editor.data["items"] == [2]
+    assert "# keep this" in editor.dumps()
+    root_item = editor.tree.get_children("")[0]
+    items = editor.tree.get_children(root_item)[0]
+    assert editor._paths[editor.tree.get_children(items)[0]] == ("items", 0)
+    root.destroy()
+
+
+def test_schema_tree_changes_update_validation_without_corrupting_schema():
+    root = tk.Tk()
+    root.withdraw()
+    editor = JsonYamlEditor(root, data={"items": [1]})
+    editor._add_value((), "type", "object", schema_mode=True)
+    editor._add_value((), "properties", {"items": {"type": "array"}}, schema_mode=True)
+    editor._add_value(("properties", "items"), "maxItems", 1, schema_mode=True)
+    with pytest.raises(ValueError):
+        editor._add_value(("items",), None, 2)
+    with pytest.raises(SchemaError):
+        editor._add_value((), "required", "not-an-array", schema_mode=True)
+    assert "required" not in editor.schema
+    editor._delete_value(("properties", "items", "maxItems"), schema_mode=True)
+    editor._add_value(("items",), None, 2)
+    assert editor.data == {"items": [1, 2]}
+
+    schema_root = editor.schema_tree.get_children("")[0]
+    type_item = editor.schema_tree.get_children(schema_root)[0]
+    with pytest.raises(SchemaError):
+        editor._prepare_edit(type_item, "invalid", schema_mode=True)
+    assert editor.schema["type"] == "object"
+    root.destroy()
+
+
+def test_add_dialog_and_buttons_use_schema_suggestions():
+    root = tk.Tk()
+    root.withdraw()
+    editor = JsonYamlEditor(
+        root,
+        data={"items": []},
+        schema={
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "required": ["name"],
+                        "properties": {"name": {"default": "new"}},
+                    },
+                }
+            }
+        },
+    )
+    root_item = editor.tree.get_children("")[0]
+    items = editor.tree.get_children(root_item)[0]
+    editor.tree.selection_set(items)
+
+    def accept_dialog():
+        dialog = next(widget for widget in editor.winfo_children() if isinstance(widget, _AddDialog))
+        assert dialog.value.get() == '{"name": "new"}'
+        dialog.ok()
+
+    root.after(100, accept_dialog)
+    editor._add_selected()
+    assert editor.data == {"items": [{"name": "new"}]}
+    root_item = editor.tree.get_children("")[0]
+    items = editor.tree.get_children(root_item)[0]
+    editor.tree.selection_set(editor.tree.get_children(items)[0])
+    editor._delete_selected()
+    assert editor.data == {"items": []}
+    root.destroy()
+
+
+def test_invalid_existing_document_can_be_repaired_incrementally():
+    root = tk.Tk()
+    root.withdraw()
+    editor = JsonYamlEditor(
+        root, data={}, schema={"type": "object", "required": ["a", "b"]}
+    )
+    editor._add_value((), "a", 1)
+    editor._add_value((), "b", 2)
+    with pytest.raises(ValueError):
+        editor._delete_value(("a",))
+    assert editor.data == {"a": 1, "b": 2}
+    root.destroy()
+
+
+def test_schema_tab_buttons_and_property_suggestions():
+    root = tk.Tk()
+    root.withdraw()
+    editor = JsonYamlEditor(root, data={})
+    editor.notebook.select(1)
+    editor.schema_tree.selection_set(editor.schema_tree.get_children("")[0])
+
+    def add_schema_type():
+        dialog = next(widget for widget in editor.winfo_children() if isinstance(widget, _AddDialog))
+        dialog.name.set("type")
+        dialog.value.delete(0, "end")
+        dialog.value.insert(0, '"object"')
+        dialog.ok()
+
+    root.after(100, add_schema_type)
+    editor._add_selected()
+    assert editor.schema == {"type": "object"}
+
+    editor._add_value((), "properties", {"color": {"enum": ["red", "blue"]}}, schema_mode=True)
+    editor.notebook.select(0)
+    editor.tree.selection_set(editor.tree.get_children("")[0])
+
+    def add_suggested_property():
+        dialog = next(widget for widget in editor.winfo_children() if isinstance(widget, _AddDialog))
+        assert dialog.name.get() == "color"
+        assert dialog.value.get() == '"red"'
+        dialog.ok()
+
+    root.after(100, add_suggested_property)
+    editor._add_selected()
+    assert editor.data == {"color": "red"}
     root.destroy()
