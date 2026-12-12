@@ -112,12 +112,14 @@ class JsonYamlEditor(ttk.Frame):
         self.format_selector.bind(
             "<<ComboboxSelected>>", self._on_format_selected
         )
-        ttk.Button(toolbar, text="Add", command=self._add_selected).pack(side="left")
-        ttk.Button(toolbar, text="Delete", command=self._delete_selected).pack(side="left")
+        ttk.Button(toolbar, text="Add child", command=self._add_selected).pack(side="left")
+        ttk.Button(
+            toolbar, text="Delete selected", command=self._delete_selected
+        ).pack(side="left")
         self._status = StringVar(self)
-        ttk.Label(toolbar, textvariable=self._status).pack(
-            side="left", fill="x", expand=True
-        )
+        ttk.Label(
+            toolbar, textvariable=self._status, width=72, anchor="w"
+        ).pack(side="left", fill="x", expand=True)
 
         self.notebook = ttk.Notebook(self)
         self.notebook.pack(fill="both", expand=True)
@@ -333,7 +335,14 @@ class JsonYamlEditor(ttk.Frame):
             child = key if isinstance(container, dict) else len(container)
             return schema_default(self._schema, (*path, child))
 
-        dialog = _AddDialog(self, isinstance(container, dict), names, suggested)
+        label = tree.item(selected[0], "text")
+        dialog = _AddDialog(
+            self,
+            isinstance(container, dict),
+            names,
+            suggested,
+            title=f'Add child to "{label}"',
+        )
         if dialog.result is None:
             return
         key, value = dialog.result
@@ -409,15 +418,20 @@ class JsonYamlEditor(ttk.Frame):
         self._rebuild_tree()
 
     def _show_error(self, message: str) -> None:
+        message = " ".join(message.split())
+        if len(message) > 80:
+            message = f"{message[:77].rstrip()}..."
         self._status.set(message)
 
 
 class _AddDialog(simpledialog.Dialog):
-    def __init__(self, parent, is_object: bool, names: list[str], suggested):
+    def __init__(
+        self, parent, is_object: bool, names: list[str], suggested, *, title: str
+    ):
         self.is_object = is_object
         self.names = names
         self.suggested = suggested
-        super().__init__(parent, title="Add element")
+        super().__init__(parent, title=title)
 
     def body(self, master):
         if self.is_object:
