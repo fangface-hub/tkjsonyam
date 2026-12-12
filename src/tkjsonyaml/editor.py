@@ -342,6 +342,7 @@ class JsonYamlEditor(ttk.Frame):
             names,
             suggested,
             title=f'Add child to "{label}"',
+            schema_property=schema_mode and _is_schema_properties_path(source, path),
         )
         if dialog.result is None:
             return
@@ -426,23 +427,34 @@ class JsonYamlEditor(ttk.Frame):
 
 class _AddDialog(simpledialog.Dialog):
     def __init__(
-        self, parent, is_object: bool, names: list[str], suggested, *, title: str
+        self, parent, is_object: bool, names: list[str], suggested, *, title: str,
+        schema_property: bool = False,
     ):
         self.is_object = is_object
         self.names = names
         self.suggested = suggested
+        self.schema_property = schema_property
         super().__init__(parent, title=title)
 
     def body(self, master):
         if self.is_object:
             ttk.Label(master, text="Property name:").grid(row=0, column=0, sticky="w")
-            self.name = ttk.Combobox(master, values=self.names)
+            self.name = (
+                ttk.Entry(master) if self.schema_property
+                else ttk.Combobox(master, values=self.names)
+            )
             self.name.grid(row=0, column=1, sticky="ew")
             if self.names:
-                self.name.set(self.names[0])
-            self.name.bind("<<ComboboxSelected>>", self._suggest)
-        ttk.Label(master, text="Value (JSON):").grid(row=1, column=0, sticky="w")
-        self.value = ttk.Entry(master, width=50)
+                self.name.insert(0, self.names[0])
+            if not self.schema_property:
+                self.name.bind("<<ComboboxSelected>>", self._suggest)
+        ttk.Label(
+            master, text="Type (or JSON schema):" if self.schema_property else "Value (JSON):"
+        ).grid(row=1, column=0, sticky="w")
+        self.value = (
+            ttk.Combobox(master, values=_SCHEMA_TYPES, width=50)
+            if self.schema_property else ttk.Entry(master, width=50)
+        )
         self.value.grid(row=1, column=1, sticky="ew")
         self.error = StringVar(master)
         ttk.Label(master, textvariable=self.error).grid(row=2, column=0, columnspan=2, sticky="w")
@@ -453,19 +465,64 @@ class _AddDialog(simpledialog.Dialog):
     def _suggest(self, _event=None) -> None:
         key = self.name.get() if self.is_object else ""
         self.value.delete(0, "end")
-        self.value.insert(0, json.dumps(self.suggested(key), ensure_ascii=False))
+        value = "string" if self.schema_property else json.dumps(
+            self.suggested(key), ensure_ascii=False
+        )
+        self.value.insert(0, value)
 
     def validate(self) -> bool:
         try:
             def reject_constant(value: str) -> None:
                 raise ValueError(f"Invalid JSON value: {value}")
 
-            value = json.loads(self.value.get(), parse_constant=reject_constant)
+            text = self.value.get()
+            value = (
+                {"type": text}
+                if self.schema_property and text in _SCHEMA_TYPES
+                else json.loads(text, parse_constant=reject_constant)
+            )
         except ValueError as error:
             self.error.set(str(error))
             return False
         self.result = (self.name.get() if self.is_object else None, value)
         return True
+
+
+_SCHEMA_TYPES = ("string", "number", "integer", "object", "array", "boolean", "null")
+
+
+def _is_schema_properties_path(schema: Any, path: tuple[str | int, ...]) -> bool:
+    """Distinguish a properties keyword from a property with that name."""
+    schema_maps = {"properties", "patternProperties", "$defs", "definitions",
+                   "dependentSchemas", "dependencies"}
+    schema_values = {"additionalProperties", "unevaluatedProperties", "propertyNames",
+                     "items", "additionalItems", "contains", "unevaluatedItems",
+                     "not", "if", "then", "else", "contentSchema"}
+    schema_lists = {"allOf", "anyOf", "oneOf", "prefixItems"}
+    current = schema
+    context = "schema"
+    for index, part in enumerate(path):
+        if context == "schema":
+            if not isinstance(current, Mapping):
+                return False
+            if part == "properties" and index == len(path) - 1:
+                return isinstance(current.get(part), Mapping)
+            if part in schema_maps:
+                context = "map"
+            elif part in schema_lists:
+                context = "list"
+            elif part in schema_values:
+                context = "list" if part == "items" and isinstance(current.get(part), list) else "schema"
+            else:
+                return False
+        elif context == "map":
+            context = "schema"
+        elif context == "list":
+            if not isinstance(part, int):
+                return False
+            context = "schema"
+        current = current[part]
+    return False
 
 
 def _type_name(value: Any) -> str:
