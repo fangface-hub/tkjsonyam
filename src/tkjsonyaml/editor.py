@@ -9,7 +9,6 @@ from collections.abc import Mapping
 from typing import Any
 from tkinter import BooleanVar, StringVar, simpledialog, ttk
 
-from jsonschema.exceptions import SchemaError
 from tkinterex import ComboboxEx
 from treeviewex import TreeviewEx
 
@@ -58,7 +57,7 @@ class _EditableTreeview(TreeviewEx):
             parsed, display = self.editor._prepare_edit(
                 row_id, widget.get(), schema_mode=self.schema_mode
             )
-        except (TypeError, ValueError, SchemaError) as error:
+        except Exception as error:
             self.editor._show_error(str(error))
             self.cancel_edit()
             return
@@ -71,6 +70,7 @@ class _EditableTreeview(TreeviewEx):
         if self.schema_mode:
             self.editor._rebuild_tree()
         else:
+            self.set(row_id, "#2", _type_name(parsed))
             self.editor._show_error("")
 
 
@@ -97,7 +97,7 @@ class JsonYamlEditor(ttk.Frame):
         **kwargs,
     ):
         super().__init__(master, **kwargs)
-        self._data: Any = data
+        self._data: Any = copy.deepcopy(data)
         self._format = normalize_format(document_format)
         self._schema: Mapping[str, Any] | None = None
         self._show_schema = BooleanVar(self, value=show_schema)
@@ -206,14 +206,14 @@ class JsonYamlEditor(ttk.Frame):
         """Set or clear the JSON Schema used to validate edited values."""
         if schema is not None:
             validate_schema(schema)
-        self._schema = schema
+        self._schema = copy.deepcopy(schema)
         self._rebuild_tree()
 
     def load(self, data: Any, document_format: str | None = None) -> None:
         """Display an already parsed JSON- or YAML-compatible value."""
         if document_format is not None:
             self.document_format = document_format
-        self._data = data
+        self._data = copy.deepcopy(data)
         self._rebuild_tree()
 
     def loads(self, text: str, document_format: str | None = None) -> None:
@@ -409,7 +409,7 @@ class JsonYamlEditor(ttk.Frame):
         key, value = dialog.result
         try:
             self._add_value(path, key, value, schema_mode=schema_mode)
-        except (TypeError, ValueError, SchemaError) as error:
+        except Exception as error:
             self._show_error(str(error))
 
     def _delete_selected(self) -> None:
@@ -423,7 +423,7 @@ class JsonYamlEditor(ttk.Frame):
             return
         try:
             self._delete_value(paths[selected[0]], schema_mode=schema_mode)
-        except (TypeError, ValueError, SchemaError) as error:
+        except Exception as error:
             self._show_error(str(error))
 
     def _check_structure(self, before: Any, candidate: Any, *, schema_mode: bool) -> None:

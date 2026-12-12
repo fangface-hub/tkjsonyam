@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import date, datetime, time
 from io import StringIO
 from typing import Any
 
@@ -15,6 +16,12 @@ def normalize_format(document_format: str) -> str:
     if normalized not in {"json", "yaml", "yml"}:
         raise ValueError("format must be 'json', 'yaml', or 'yml'")
     return "yaml" if normalized == "yml" else normalized
+
+
+def _json_default(value: Any) -> Any:
+    if isinstance(value, (date, datetime, time)):
+        return value.isoformat()
+    raise TypeError(f"Value of type {type(value).__name__} is not JSON serializable")
 
 
 def load_document(text: str, document_format: str) -> Any:
@@ -35,7 +42,7 @@ def dump_document(
     """Serialize a document with caller-configurable format-specific options."""
     normalized = normalize_format(document_format)
     if normalized == "json":
-        options = {"indent": 2, "ensure_ascii": False}
+        options = {"indent": 2, "ensure_ascii": False, "default": _json_default}
         options.update(json_options or {})
         return json.dumps(data, **options)
 
