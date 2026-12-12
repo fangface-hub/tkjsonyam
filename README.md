@@ -43,9 +43,10 @@ print(editor.dumps())
 ```
 
 The **Data** and **Schema** tabs show the document and its JSON Schema as
-trees. Double-click a scalar value to edit it. To add a nested element, select
-an object or array and click **Add child**; the new element is added inside the
-selected container, not beside it. The dialog title identifies the selected
+trees. Double-click a scalar value to edit it. To add a key, select an
+object and click **Add child key**; to append an item, select a list and click
+**Add selected list item**. The new element is added inside the selected
+container, not beside it, and the wrong container type is rejected. The dialog title identifies the selected
 container. Enter the new value as JSON (for example `"text"`, `42`,
 `{"name": "example"}`, or `[]`). For objects, enter a property name as well.
 When adding an entry under a Schema `properties` object, enter the property

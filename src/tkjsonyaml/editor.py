@@ -112,7 +112,12 @@ class JsonYamlEditor(ttk.Frame):
         self.format_selector.bind(
             "<<ComboboxSelected>>", self._on_format_selected
         )
-        ttk.Button(toolbar, text="Add child", command=self._add_selected).pack(side="left")
+        ttk.Button(
+            toolbar, text="Add child key", command=self._add_child_key
+        ).pack(side="left")
+        ttk.Button(
+            toolbar, text="Add selected list item", command=self._add_list_item
+        ).pack(side="left")
         ttk.Button(
             toolbar, text="Delete selected", command=self._delete_selected
         ).pack(side="left")
@@ -307,11 +312,17 @@ class JsonYamlEditor(ttk.Frame):
             schema_mode,
         )
 
-    def _add_selected(self) -> None:
+    def _add_child_key(self) -> None:
+        self._add_selected(dict)
+
+    def _add_list_item(self) -> None:
+        self._add_selected(list)
+
+    def _add_selected(self, expected: type | None = None) -> None:
         tree, paths, schema_mode = self._active_tree()
         selected = tree.selection()
         if not selected:
-            self._show_error("Select an object or array to add an element.")
+            self._show_error(_ADD_HINTS[expected])
             return
         path = paths[selected[0]]
         source = (
@@ -319,8 +330,8 @@ class JsonYamlEditor(ttk.Frame):
             if schema_mode else self._data
         )
         container = _get_at_path(source, path)
-        if not isinstance(container, (dict, list)):
-            self._show_error("Select an object or array to add an element.")
+        if not isinstance(container, expected or (dict, list)):
+            self._show_error(_ADD_HINTS[expected])
             return
         names = []
         if isinstance(container, dict) and not schema_mode and self._schema is not None:
@@ -341,7 +352,10 @@ class JsonYamlEditor(ttk.Frame):
             isinstance(container, dict),
             names,
             suggested,
-            title=f'Add child to "{label}"',
+            title=(
+                f'Add list item to "{label}"' if isinstance(container, list)
+                else f'Add child key to "{label}"'
+            ),
             schema_property=schema_mode and _is_schema_properties_path(source, path),
         )
         if dialog.result is None:
@@ -488,6 +502,11 @@ class _AddDialog(simpledialog.Dialog):
         return True
 
 
+_ADD_HINTS = {
+    dict: "Select an object to add a child key.",
+    list: "Select a list to add an item.",
+    None: "Select an object or array to add an element.",
+}
 _SCHEMA_TYPES = ("string", "number", "integer", "object", "array", "boolean", "null")
 
 
