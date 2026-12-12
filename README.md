@@ -81,6 +81,10 @@ structural edits can still be made if they do not introduce new errors.
 Editing the Schema tab changes the schema used to validate the document;
 `schema` and `set_schema()` expose that schema to application code.
 
+The Schema tab can be hidden or made read-only with the toolbar checkboxes,
+or from code with the `show_schema` and `schema_readonly` constructor
+arguments / properties.
+
 `load(data, document_format=None)` displays an already parsed document, while
 `loads(text, document_format=None)` parses text. `dumps(document_format=None)`
 returns the current document as text. The format can be `"json"`, `"yaml"`, or
