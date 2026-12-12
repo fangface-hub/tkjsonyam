@@ -1,7 +1,7 @@
 import pytest
 from jsonschema.exceptions import SchemaError
 
-from tkjsonyam.schema import schema_enums, validate_data, validate_schema
+from tkjsonyaml.schema import schema_enums, validate_data, validate_schema
 
 
 def test_schema_enums_support_nested_properties_and_array_items():
