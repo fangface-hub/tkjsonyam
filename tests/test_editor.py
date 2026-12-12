@@ -251,3 +251,20 @@ def test_schema_properties_path_distinguishes_property_names_and_schema_keywords
     assert _is_schema_properties_path(schema, ("properties", "nested", "items", "properties"))
     assert _is_schema_properties_path(schema, ("allOf", 0, "properties"))
     assert not _is_schema_properties_path(schema, ("default", "properties"))
+
+
+def test_input_data_is_copied_not_mutated():
+    root = tk.Tk()
+    root.withdraw()
+    source = {"v": "a"}
+    editor = JsonYamlEditor(
+        root,
+        data=source,
+        schema={"type": "object", "properties": {"v": {"enum": ["a", 1]}}},
+    )
+    item = editor.tree.get_children(editor.tree.get_children("")[0])[0]
+    editor._accept_edit(item, 1)
+
+    assert source == {"v": "a"}
+    assert editor.data == {"v": 1}
+    root.destroy()

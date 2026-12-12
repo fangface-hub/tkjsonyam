@@ -38,3 +38,9 @@ def test_json_output_is_valid_and_customizable():
 
     assert json.loads(output) == {"value": "日本語"}
     assert "\\u" in output
+
+
+def test_yaml_dates_are_serialized_to_json():
+    data = load_document("when: 2024-01-02\n", "yaml")
+
+    assert json.loads(dump_document(data, "json")) == {"when": "2024-01-02"}
