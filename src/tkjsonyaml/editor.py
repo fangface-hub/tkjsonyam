@@ -255,6 +255,8 @@ class JsonYamlEditor(ttk.Frame):
         elif enum_values:
             options = [_enum_label(option) for option in enum_values]
             tree.set_combobox_cell((item, "#1"), values=options)
+        elif isinstance(value, bool):
+            tree.set_combobox_cell((item, "#1"), values=["true", "false"])
 
     def _enum_values(self, path: tuple[str | int, ...]) -> list[Any]:
         if self._schema is None:
