@@ -104,3 +104,13 @@ def test_nan_is_rejected_in_json_output():
 
     with pytest.raises(ValueError):
         dump_document({"a": float("nan")}, "json")
+
+
+def test_anchor_references_are_resolved():
+    from tkjsonyaml.schema import schema_enums
+
+    schema = {
+        "$defs": {"c": {"$anchor": "color", "enum": ["red"]}},
+        "properties": {"c": {"$ref": "#color"}},
+    }
+    assert schema_enums(schema, ["c"]) == ["red"]
