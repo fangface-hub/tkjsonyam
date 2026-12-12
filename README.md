@@ -4,6 +4,20 @@ A Tkinter widget for viewing and editing JSON and YAML documents as a tree.
 YAML is loaded and dumped in round-trip mode, preserving comments and other
 formatting details supported by `ruamel.yaml`.
 
+## Screenshots
+
+**Data tab** – the document as an editable tree. Double-click a scalar value
+to edit it; `enum` values use a read-only combobox.
+
+![Data tab](https://raw.githubusercontent.com/fangface-hub/tkjsonyaml/main/docs/images/data-tab.png)
+
+**Schema tab** – the JSON Schema used for validation, also editable as a tree.
+
+![Schema tab](https://raw.githubusercontent.com/fangface-hub/tkjsonyaml/main/docs/images/schema-tab.png)
+
+The toolbar provides the format selector (JSON/YAML) and the
+**Add child key**, **Add selected list item** and **Delete selected** buttons.
+
 ## Install
 
 ```bash
