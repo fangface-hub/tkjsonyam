@@ -182,6 +182,8 @@ def _expand(
 def _resolve_reference(root: Mapping[str, Any], reference: str) -> Any:
     if reference == "#":
         return root
+    if reference.startswith("#") and not reference.startswith("#/"):
+        return _find_anchor(root, unquote(reference[1:]))
     if not reference.startswith("#/"):
         return None
     value: Any = root
@@ -203,4 +205,20 @@ def _pattern_property(schema: Mapping[str, Any], name: str) -> Any:
                 return child
         except re.error:
             continue
+    return None
+
+
+def _find_anchor(node: Any, name: str) -> Any:
+    if isinstance(node, Mapping):
+        if node.get("$anchor") == name or node.get("$id") == f"#{name}":
+            return node
+        children = node.values()
+    elif isinstance(node, list):
+        children = node
+    else:
+        return None
+    for child in children:
+        found = _find_anchor(child, name)
+        if found is not None:
+            return found
     return None
