@@ -7,21 +7,28 @@ import json
 import math
 from collections.abc import Mapping
 from typing import Any
-from tkinter import StringVar, ttk
+from tkinter import StringVar, simpledialog, ttk
 
 from jsonschema.exceptions import SchemaError
 from tkinterex import ComboboxEx
 from treeviewex import TreeviewEx
 
 from tkjsonyaml.codec import dump_document, load_document, normalize_format
-from tkjsonyaml.schema import schema_enums, validate_data, validate_schema
+from tkjsonyaml.schema import (
+    schema_default,
+    schema_enums,
+    schema_properties,
+    validate_data,
+    validate_schema,
+)
 
 
 class _EditableTreeview(TreeviewEx):
     """TreeviewEx that validates edited values before committing them."""
 
-    def __init__(self, master, editor: JsonYamlEditor):
+    def __init__(self, master, editor: JsonYamlEditor, *, schema_mode: bool = False):
         self.editor = editor
+        self.schema_mode = schema_mode
         super().__init__(master, columns=("value", "type"), show="tree headings")
         self.heading("#0", text="Key")
         self.heading("#1", text="Value")
@@ -47,7 +54,7 @@ class _EditableTreeview(TreeviewEx):
 
         try:
             parsed, display = self.editor._prepare_edit(
-                row_id, widget.get()
+                row_id, widget.get(), schema_mode=self.schema_mode
             )
         except (TypeError, ValueError, SchemaError) as error:
             self.editor._show_error(str(error))
@@ -58,8 +65,11 @@ class _EditableTreeview(TreeviewEx):
             widget.delete(0, "end")
             widget.insert(0, display)
         super().update_cell(cell_id_pair, widget)
-        self.editor._accept_edit(row_id, parsed)
-        self.editor._show_error("")
+        self.editor._accept_edit(row_id, parsed, schema_mode=self.schema_mode)
+        if self.schema_mode:
+            self.editor._rebuild_tree()
+        else:
+            self.editor._show_error("")
 
 
 class JsonYamlEditor(ttk.Frame):
@@ -89,6 +99,7 @@ class JsonYamlEditor(ttk.Frame):
         self.json_options = dict(json_options or {})
         self.yaml_options = dict(yaml_options or {})
         self._paths: dict[str, tuple[str | int, ...]] = {}
+        self._schema_paths: dict[str, tuple[str | int, ...]] = {}
 
         toolbar = ttk.Frame(self)
         toolbar.pack(fill="x")
@@ -101,16 +112,26 @@ class JsonYamlEditor(ttk.Frame):
         self.format_selector.bind(
             "<<ComboboxSelected>>", self._on_format_selected
         )
+        ttk.Button(toolbar, text="Add", command=self._add_selected).pack(side="left")
+        ttk.Button(toolbar, text="Delete", command=self._delete_selected).pack(side="left")
         self._status = StringVar(self)
         ttk.Label(toolbar, textvariable=self._status).pack(
             side="left", fill="x", expand=True
         )
 
-        self.tree = _EditableTreeview(self, self)
+        self.notebook = ttk.Notebook(self)
+        self.notebook.pack(fill="both", expand=True)
+        data_tab = ttk.Frame(self.notebook)
+        schema_tab = ttk.Frame(self.notebook)
+        self.notebook.add(data_tab, text="Data")
+        self.notebook.add(schema_tab, text="Schema")
+        self.tree = _EditableTreeview(data_tab, self)
         self.tree.pack(fill="both", expand=True)
+        self.schema_tree = _EditableTreeview(schema_tab, self, schema_mode=True)
+        self.schema_tree.pack(fill="both", expand=True)
         if schema is not None:
             self.set_schema(schema)
-        if data is not None:
+        else:
             self._rebuild_tree()
 
     @property
@@ -174,11 +195,18 @@ class JsonYamlEditor(ttk.Frame):
     def _rebuild_tree(self) -> None:
         if not hasattr(self, "tree"):
             return
-        children = self.tree.get_children("")
-        if children:
-            self.tree.delete(*children)
-        self._paths.clear()
-        self._insert_value("", "(root)", self._data, ())
+        for tree, paths, value, schema_mode in (
+            (self.tree, self._paths, self._data, False),
+            (
+                self.schema_tree, self._schema_paths,
+                self._schema if self._schema is not None else {}, True,
+            ),
+        ):
+            children = tree.get_children("")
+            if children:
+                tree.delete(*children)
+            paths.clear()
+            self._insert_value(tree, paths, "", "(root)", value, (), schema_mode)
         if self._schema is not None:
             errors = validate_data(self._schema, self._data)
             if errors:
@@ -188,31 +216,38 @@ class JsonYamlEditor(ttk.Frame):
 
     def _insert_value(
         self,
+        tree: _EditableTreeview,
+        paths: dict[str, tuple[str | int, ...]],
         parent: str,
         label: str,
         value: Any,
         path: tuple[str | int, ...],
+        schema_mode: bool,
     ) -> None:
-        enum_values = self._enum_values(path)
-        item = self.tree.insert(
+        enum_values = [] if schema_mode else self._enum_values(path)
+        item = tree.insert(
             parent,
             "end",
             text=label,
             values=(self._display_value(value, enum_values), _type_name(value)),
             open=True,
         )
-        self._paths[item] = path
+        paths[item] = path
         if isinstance(value, Mapping):
-            self.tree.set_readonly_cell((item, "#1"))
+            tree.set_readonly_cell((item, "#1"))
             for key, child in value.items():
-                self._insert_value(item, str(key), child, path + (key,))
+                self._insert_value(
+                    tree, paths, item, str(key), child, path + (key,), schema_mode
+                )
         elif isinstance(value, (list, tuple)):
-            self.tree.set_readonly_cell((item, "#1"))
+            tree.set_readonly_cell((item, "#1"))
             for index, child in enumerate(value):
-                self._insert_value(item, str(index), child, path + (index,))
+                self._insert_value(
+                    tree, paths, item, str(index), child, path + (index,), schema_mode
+                )
         elif enum_values:
             options = [_enum_label(option) for option in enum_values]
-            self.tree.set_combobox_cell((item, "#1"), values=options)
+            tree.set_combobox_cell((item, "#1"), values=options)
 
     def _enum_values(self, path: tuple[str | int, ...]) -> list[Any]:
         if self._schema is None:
@@ -230,10 +265,13 @@ class JsonYamlEditor(ttk.Frame):
                     return _enum_label(option)
         return _scalar_text(value)
 
-    def _prepare_edit(self, item: str, text: str) -> tuple[Any, str]:
-        path = self._paths[item]
-        current = _get_at_path(self._data, path)
-        enum_values = self._enum_values(path)
+    def _prepare_edit(
+        self, item: str, text: str, *, schema_mode: bool = False
+    ) -> tuple[Any, str]:
+        path = (self._schema_paths if schema_mode else self._paths)[item]
+        source = self._schema if schema_mode else self._data
+        current = _get_at_path(source, path)
+        enum_values = [] if schema_mode else self._enum_values(path)
         if enum_values:
             labels = {_enum_label(value): value for value in enum_values}
             if text not in labels:
@@ -244,23 +282,176 @@ class JsonYamlEditor(ttk.Frame):
             value = _parse_scalar(text, current)
             display = _scalar_text(value)
 
-        candidate = copy.deepcopy(self._data)
+        candidate = copy.deepcopy(source)
         candidate = _set_at_path(candidate, path, value)
-        if self._schema is not None:
-            related_errors = [
-                error
-                for error in validate_data(self._schema, candidate)
-                if _paths_related(path, tuple(error.absolute_path))
-            ]
-            if related_errors:
-                raise ValueError(related_errors[0].message)
+        self._check_structure(source, candidate, schema_mode=schema_mode)
         return value, display
 
-    def _accept_edit(self, item: str, value: Any) -> None:
-        self._data = _set_at_path(self._data, self._paths[item], value)
+    def _accept_edit(
+        self, item: str, value: Any, *, schema_mode: bool = False
+    ) -> None:
+        if schema_mode:
+            self._schema = _set_at_path(self._schema, self._schema_paths[item], value)
+        else:
+            self._data = _set_at_path(self._data, self._paths[item], value)
+
+    def _active_tree(
+        self,
+    ) -> tuple[_EditableTreeview, dict[str, tuple[str | int, ...]], bool]:
+        schema_mode = self.notebook.index("current") == 1
+        return (
+            self.schema_tree if schema_mode else self.tree,
+            self._schema_paths if schema_mode else self._paths,
+            schema_mode,
+        )
+
+    def _add_selected(self) -> None:
+        tree, paths, schema_mode = self._active_tree()
+        selected = tree.selection()
+        if not selected:
+            self._show_error("Select an object or array to add an element.")
+            return
+        path = paths[selected[0]]
+        source = (
+            (self._schema if self._schema is not None else {})
+            if schema_mode else self._data
+        )
+        container = _get_at_path(source, path)
+        if not isinstance(container, (dict, list)):
+            self._show_error("Select an object or array to add an element.")
+            return
+        names = []
+        if isinstance(container, dict) and not schema_mode and self._schema is not None:
+            names = [
+                name for name in schema_properties(self._schema, path)
+                if name not in container
+            ]
+
+        def suggested(key: str) -> Any:
+            if schema_mode or self._schema is None:
+                return None
+            child = key if isinstance(container, dict) else len(container)
+            return schema_default(self._schema, (*path, child))
+
+        dialog = _AddDialog(self, isinstance(container, dict), names, suggested)
+        if dialog.result is None:
+            return
+        key, value = dialog.result
+        try:
+            self._add_value(path, key, value, schema_mode=schema_mode)
+        except (TypeError, ValueError, SchemaError) as error:
+            self._show_error(str(error))
+
+    def _delete_selected(self) -> None:
+        tree, paths, schema_mode = self._active_tree()
+        selected = tree.selection()
+        if not selected:
+            self._show_error("Select an element to delete.")
+            return
+        try:
+            self._delete_value(paths[selected[0]], schema_mode=schema_mode)
+        except (TypeError, ValueError, SchemaError) as error:
+            self._show_error(str(error))
+
+    def _check_structure(self, before: Any, candidate: Any, *, schema_mode: bool) -> None:
+        if schema_mode:
+            validate_schema(candidate)
+        elif self._schema is not None:
+            def signatures(data: Any) -> set[tuple]:
+                return {
+                    (tuple(error.absolute_path), error.validator, error.message)
+                    for error in validate_data(self._schema, data)
+                }
+            new_errors = signatures(candidate) - signatures(before)
+            if new_errors:
+                raise ValueError(next(iter(new_errors))[2])
+
+    def _add_value(
+        self, path: tuple[str | int, ...], key: str | None, value: Any,
+        *, schema_mode: bool = False,
+    ) -> None:
+        source = (
+            (self._schema if self._schema is not None else {})
+            if schema_mode else self._data
+        )
+
+        def add(data: Any) -> None:
+            container = _get_at_path(data, path)
+            if isinstance(container, dict):
+                if key is None:
+                    raise ValueError("Enter a property name.")
+                if key in container:
+                    raise ValueError("That property already exists.")
+                container[key] = copy.deepcopy(value)
+            elif isinstance(container, list):
+                container.append(copy.deepcopy(value))
+            else:
+                raise ValueError("Select an object or array to add an element.")
+
+        candidate = copy.deepcopy(source)
+        add(candidate)
+        self._check_structure(source, candidate, schema_mode=schema_mode)
+        add(source)
+        if schema_mode:
+            self._schema = source
+        self._rebuild_tree()
+
+    def _delete_value(
+        self, path: tuple[str | int, ...], *, schema_mode: bool = False
+    ) -> None:
+        if not path:
+            raise ValueError("The root cannot be deleted.")
+        source = self._schema if schema_mode else self._data
+        candidate = copy.deepcopy(source)
+        del _get_at_path(candidate, path[:-1])[path[-1]]
+        self._check_structure(source, candidate, schema_mode=schema_mode)
+        del _get_at_path(source, path[:-1])[path[-1]]
+        self._rebuild_tree()
 
     def _show_error(self, message: str) -> None:
         self._status.set(message)
+
+
+class _AddDialog(simpledialog.Dialog):
+    def __init__(self, parent, is_object: bool, names: list[str], suggested):
+        self.is_object = is_object
+        self.names = names
+        self.suggested = suggested
+        super().__init__(parent, title="Add element")
+
+    def body(self, master):
+        if self.is_object:
+            ttk.Label(master, text="Property name:").grid(row=0, column=0, sticky="w")
+            self.name = ttk.Combobox(master, values=self.names)
+            self.name.grid(row=0, column=1, sticky="ew")
+            if self.names:
+                self.name.set(self.names[0])
+            self.name.bind("<<ComboboxSelected>>", self._suggest)
+        ttk.Label(master, text="Value (JSON):").grid(row=1, column=0, sticky="w")
+        self.value = ttk.Entry(master, width=50)
+        self.value.grid(row=1, column=1, sticky="ew")
+        self.error = StringVar(master)
+        ttk.Label(master, textvariable=self.error).grid(row=2, column=0, columnspan=2, sticky="w")
+        master.columnconfigure(1, weight=1)
+        self._suggest()
+        return self.name if self.is_object else self.value
+
+    def _suggest(self, _event=None) -> None:
+        key = self.name.get() if self.is_object else ""
+        self.value.delete(0, "end")
+        self.value.insert(0, json.dumps(self.suggested(key), ensure_ascii=False))
+
+    def validate(self) -> bool:
+        try:
+            def reject_constant(value: str) -> None:
+                raise ValueError(f"Invalid JSON value: {value}")
+
+            value = json.loads(self.value.get(), parse_constant=reject_constant)
+        except ValueError as error:
+            self.error.set(str(error))
+            return False
+        self.result = (self.name.get() if self.is_object else None, value)
+        return True
 
 
 def _type_name(value: Any) -> str:
@@ -343,11 +534,3 @@ def _set_at_path(
     parent = _get_at_path(data, path[:-1])
     parent[path[-1]] = value
     return data
-
-
-def _paths_related(
-    edited_path: tuple[str | int, ...],
-    validation_path: tuple[str | int, ...],
-) -> bool:
-    shared = min(len(edited_path), len(validation_path))
-    return edited_path[:shared] == validation_path[:shared]

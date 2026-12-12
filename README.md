@@ -42,10 +42,23 @@ root.mainloop()
 print(editor.dumps())
 ```
 
-Double-click a scalar value to edit it. JSON Schema `enum` values are shown in
-a read-only combobox, and edits that violate the schema are rejected. Object
-keys, array indices, and container values are not directly editable; their
-scalar descendants are.
+The **Data** and **Schema** tabs show the document and its JSON Schema as
+trees. Double-click a scalar value to edit it. To add an element, select an
+object or array and click **Add**; enter the new value as JSON (for example
+`"text"`, `42`, `{"name": "example"}`, or `[]`). For objects, enter a property
+name as well. Select an element and click **Delete** to remove it. The root
+cannot be deleted. Object keys and array indices cannot be edited directly.
+
+When adding data, defined object properties are suggested, and the initial
+value is derived from the corresponding schema (including local `$ref`,
+`default`, `const`, `enum`, types, and required properties). This is only a
+starting point: edit it when other constraints require a different value.
+JSON Schema `enum` values are shown in a read-only combobox. Changes that
+introduce document validation errors or make the schema itself invalid are
+rejected. Existing document validation errors are displayed in the toolbar;
+structural edits can still be made if they do not introduce new errors.
+Editing the Schema tab changes the schema used to validate the document;
+`schema` and `set_schema()` expose that schema to application code.
 
 `load(data, document_format=None)` displays an already parsed document, while
 `loads(text, document_format=None)` parses text. `dumps(document_format=None)`
