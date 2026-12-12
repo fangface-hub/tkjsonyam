@@ -43,11 +43,14 @@ print(editor.dumps())
 ```
 
 The **Data** and **Schema** tabs show the document and its JSON Schema as
-trees. Double-click a scalar value to edit it. To add an element, select an
-object or array and click **Add**; enter the new value as JSON (for example
-`"text"`, `42`, `{"name": "example"}`, or `[]`). For objects, enter a property
-name as well. Select an element and click **Delete** to remove it. The root
-cannot be deleted. Object keys and array indices cannot be edited directly.
+trees. Double-click a scalar value to edit it. To add a nested element, select
+an object or array and click **Add child**; the new element is added inside the
+selected container, not beside it. The dialog title identifies the selected
+container. Enter the new value as JSON (for example `"text"`, `42`,
+`{"name": "example"}`, or `[]`). For objects, enter a property name as well.
+Select an element and click **Delete selected** to remove that element itself.
+The root cannot be deleted. Object keys and array indices cannot be edited
+directly.
 
 When adding data, defined object properties are suggested, and the initial
 value is derived from the corresponding schema (including local `$ref`,

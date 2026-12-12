@@ -120,9 +120,16 @@ def test_add_dialog_and_buttons_use_schema_suggestions():
     root_item = editor.tree.get_children("")[0]
     items = editor.tree.get_children(root_item)[0]
     editor.tree.selection_set(items)
+    button_labels = [
+        child.cget("text")
+        for child in editor.winfo_children()[0].winfo_children()
+        if child.winfo_class() == "TButton"
+    ]
+    assert button_labels == ["Add child", "Delete selected"]
 
     def accept_dialog():
         dialog = next(widget for widget in editor.winfo_children() if isinstance(widget, _AddDialog))
+        assert dialog.title() == 'Add child to "items"'
         assert dialog.value.get() == '{"name": "new"}'
         dialog.ok()
 
@@ -148,6 +155,19 @@ def test_invalid_existing_document_can_be_repaired_incrementally():
     with pytest.raises(ValueError):
         editor._delete_value(("a",))
     assert editor.data == {"a": 1, "b": 2}
+    root.destroy()
+
+
+def test_error_status_is_single_line_and_bounded():
+    root = tk.Tk()
+    root.withdraw()
+    editor = JsonYamlEditor(root, data={})
+
+    editor._show_error("Validation failed:\n" + "detail " * 30)
+
+    assert len(editor._status.get()) <= 80
+    assert "\n" not in editor._status.get()
+    assert editor._status.get().endswith("...")
     root.destroy()
 
 
