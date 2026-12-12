@@ -243,6 +243,12 @@ class JsonYamlEditor(ttk.Frame):
     def _rebuild_tree(self) -> None:
         if not hasattr(self, "tree"):
             return
+        selected = {
+            id(tree): paths.get(tree.selection()[0]) if tree.selection() else None
+            for tree, paths in (
+                (self.tree, self._paths), (self.schema_tree, self._schema_paths)
+            )
+        }
         for tree, paths, value, schema_mode in (
             (self.tree, self._paths, self._data, False),
             (
@@ -255,6 +261,12 @@ class JsonYamlEditor(ttk.Frame):
                 tree.delete(*children)
             paths.clear()
             self._insert_value(tree, paths, "", "(root)", value, (), schema_mode)
+            target = selected[id(tree)]
+            for item, item_path in paths.items():
+                if item_path == target:
+                    tree.selection_set(item)
+                    tree.see(item)
+                    break
         if self._schema is not None:
             errors = validate_data(self._schema, self._data)
             if errors:
@@ -483,8 +495,8 @@ class JsonYamlEditor(ttk.Frame):
 
     def _show_error(self, message: str) -> None:
         message = " ".join(message.split())
-        if len(message) > 80:
-            message = f"{message[:77].rstrip()}..."
+        if len(message) > 72:
+            message = f"{message[:69].rstrip()}..."
         self._status.set(message)
 
 
@@ -633,7 +645,8 @@ def _enum_equal(left: Any, right: Any) -> bool:
 
 def _parse_scalar(text: str, current: Any) -> Any:
     if isinstance(current, str):
-        return text
+        # Keep ruamel scalar styles (literal/folded/quoted) when editing.
+        return type(current)(text) if type(current) is not str else text
     if isinstance(current, bool):
         if text not in {"true", "false"}:
             raise ValueError("Enter 'true' or 'false'.")
@@ -645,8 +658,15 @@ def _parse_scalar(text: str, current: Any) -> Any:
     if isinstance(current, int):
         try:
             return int(text)
+        except ValueError:
+            pass
+        try:
+            value = float(text)
         except ValueError as error:
-            raise ValueError("Enter an integer.") from error
+            raise ValueError("Enter a number.") from error
+        if not math.isfinite(value):
+            raise ValueError("Enter a finite number.")
+        return value
     if isinstance(current, float):
         try:
             value = float(text)

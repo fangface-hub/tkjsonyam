@@ -44,3 +44,10 @@ def test_yaml_dates_are_serialized_to_json():
     data = load_document("when: 2024-01-02\n", "yaml")
 
     assert json.loads(dump_document(data, "json")) == {"when": "2024-01-02"}
+
+
+def test_unknown_yaml_option_is_rejected():
+    import pytest
+
+    with pytest.raises(ValueError, match="Unknown YAML option"):
+        dump_document({"a": 1}, "yaml", yaml_options={"bogus": 1})
