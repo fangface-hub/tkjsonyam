@@ -125,16 +125,16 @@ def test_add_dialog_and_buttons_use_schema_suggestions():
         for child in editor.winfo_children()[0].winfo_children()
         if child.winfo_class() == "TButton"
     ]
-    assert button_labels == ["Add child", "Delete selected"]
+    assert button_labels == ["Add child key", "Add selected list item", "Delete selected"]
 
     def accept_dialog():
         dialog = next(widget for widget in editor.winfo_children() if isinstance(widget, _AddDialog))
-        assert dialog.title() == 'Add child to "items"'
+        assert dialog.title() == 'Add list item to "items"'
         assert dialog.value.get() == '{"name": "new"}'
         dialog.ok()
 
     root.after(100, accept_dialog)
-    editor._add_selected()
+    editor._add_list_item()
     assert editor.data == {"items": [{"name": "new"}]}
     root_item = editor.tree.get_children("")[0]
     items = editor.tree.get_children(root_item)[0]
