@@ -55,6 +55,8 @@ def dump_document(
         else:
             yaml.indent(mapping=indent, sequence=indent, offset=0)
     for name, value in options.items():
+        if not hasattr(yaml, name):
+            raise ValueError(f"Unknown YAML option: {name}")
         setattr(yaml, name, value)
 
     stream = StringIO()

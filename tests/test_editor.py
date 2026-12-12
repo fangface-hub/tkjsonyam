@@ -268,3 +268,14 @@ def test_input_data_is_copied_not_mutated():
     assert source == {"v": "a"}
     assert editor.data == {"v": 1}
     root.destroy()
+
+
+def test_integer_can_be_edited_to_float_and_literal_style_is_kept():
+    from ruamel.yaml.scalarstring import LiteralScalarString
+    from tkjsonyaml.editor import _parse_scalar
+
+    assert _parse_scalar("1.5", 1) == 1.5
+    with pytest.raises(ValueError):
+        _parse_scalar("nan", 1)
+    result = _parse_scalar("x\ny", LiteralScalarString("a"))
+    assert isinstance(result, LiteralScalarString)
