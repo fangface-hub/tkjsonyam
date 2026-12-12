@@ -108,6 +108,24 @@ YAML options are applied to a round-trip `ruamel.yaml.YAML` instance through
 indentation. YAML's `indent` option accepts an integer or the mapping accepted
 by `YAML.indent`.
 
+## License and dependencies
+
+tkjsonyaml is released under the [MIT License](LICENSE).
+
+Runtime dependencies and their licenses:
+
+| Package | Version | License |
+| --- | --- | --- |
+| [jsonschema](https://github.com/python-jsonschema/jsonschema) | >=4.26.0 | MIT |
+| [ruamel.yaml](https://sourceforge.net/p/ruamel-yaml/) | >=0.19.1 | MIT |
+| [tkinterex](https://github.com/fangface-hub/tkinterex) | >=1.2.1 | MIT |
+| [treeviewex](https://github.com/fangface-hub/treeviewex) | >=1.2.2 | MIT |
+
+Development-only dependency: [pytest](https://github.com/pytest-dev/pytest)
+(MIT). Transitive dependencies (for example `attrs`, `referencing`,
+`rpds-py`) keep their own licenses; list the full installed set with
+`pip show <package>` or `uv pip list`.
+
 ## Development
 
 Install the development dependencies and run the tests:
