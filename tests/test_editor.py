@@ -2,7 +2,7 @@ import os
 import pytest
 
 tk = pytest.importorskip("tkinter")
-from tkjsonyam import JsonYamlEditor
+from tkjsonyaml import JsonYamlEditor
 
 
 pytestmark = pytest.mark.skipif(

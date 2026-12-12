@@ -13,8 +13,8 @@ from jsonschema.exceptions import SchemaError
 from tkinterex import ComboboxEx
 from treeviewex import TreeviewEx
 
-from tkjsonyam.codec import dump_document, load_document, normalize_format
-from tkjsonyam.schema import schema_enums, validate_data, validate_schema
+from tkjsonyaml.codec import dump_document, load_document, normalize_format
+from tkjsonyaml.schema import schema_enums, validate_data, validate_schema
 
 
 class _EditableTreeview(TreeviewEx):

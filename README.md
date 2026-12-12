@@ -1,4 +1,4 @@
-# tkjsonyam
+# tkjsonyaml
 
 A Tkinter widget for viewing and editing JSON and YAML documents as a tree.
 YAML is loaded and dumped in round-trip mode, preserving comments and other
@@ -7,7 +7,7 @@ formatting details supported by `ruamel.yaml`.
 ## Install
 
 ```bash
-pip install tkjsonyam
+pip install tkjsonyaml
 ```
 
 The package requires Python 3.12 or newer and Tkinter.
@@ -17,7 +17,7 @@ The package requires Python 3.12 or newer and Tkinter.
 ```python
 import tkinter as tk
 
-from tkjsonyam import JsonYamlEditor
+from tkjsonyaml import JsonYamlEditor
 
 root = tk.Tk()
 editor = JsonYamlEditor(

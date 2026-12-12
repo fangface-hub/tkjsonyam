@@ -1,6 +1,6 @@
 import json
 
-from tkjsonyam.codec import dump_document, load_document
+from tkjsonyaml.codec import dump_document, load_document
 
 
 def test_json_options_are_forwarded():
