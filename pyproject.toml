@@ -1,0 +1,39 @@
+[project]
+name = "tkjsonyam"
+version = "0.1.0"
+description = "A Tkinter widget for viewing and editing JSON and YAML documents."
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+authors = [{ name = "fangface" }]
+dependencies = [
+    "jsonschema>=4.26.0",
+    "ruamel.yaml>=0.19.1",
+    "tkinterex>=1.2.1",
+    "treeviewex>=1.2.2",
+]
+
+[project.urls]
+Homepage = "https://github.com/fangface-hub/tkjsonyam"
+Repository = "https://github.com/fangface-hub/tkjsonyam"
+Issues = "https://github.com/fangface-hub/tkjsonyam/issues"
+
+[build-system]
+requires = ["hatchling>=1.33.0"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tkjsonyam"]
+
+[dependency-groups]
+dev = ["pytest>=9.1.1"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+
+[[tool.uv.index]]
+name = "testpypi"
+url = "https://test.pypi.org/simple/"
+publish-url = "https://test.pypi.org/legacy/"
+explicit = true
