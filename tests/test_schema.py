@@ -80,3 +80,27 @@ def test_recursive_schema_suggestion_is_bounded():
     for _ in range(12):
         value = value["next"]
     assert value is None
+
+
+def test_pattern_properties_const_then_and_percent_refs():
+    from tkjsonyaml.schema import schema_enums, schemas_at_path
+
+    schema = {
+        "patternProperties": {"^x-": {"const": 1}},
+        "if": {"properties": {"a": {}}},
+        "then": {"properties": {"a": {"enum": ["p"]}}},
+        "$defs": {"a b": {"enum": ["q"]}},
+        "properties": {"r": {"$ref": "#/$defs/a%20b"}},
+    }
+    assert schema_enums(schema, ["x-k"]) == [1]
+    assert schema_enums(schema, ["a"]) == ["p"]
+    assert schema_enums(schema, ["r"]) == ["q"]
+    assert schemas_at_path(schema, ["zzz"]) == []
+
+
+def test_nan_is_rejected_in_json_output():
+    import pytest
+    from tkjsonyaml.codec import dump_document
+
+    with pytest.raises(ValueError):
+        dump_document({"a": float("nan")}, "json")

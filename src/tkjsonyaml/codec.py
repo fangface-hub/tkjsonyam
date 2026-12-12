@@ -42,7 +42,7 @@ def dump_document(
     """Serialize a document with caller-configurable format-specific options."""
     normalized = normalize_format(document_format)
     if normalized == "json":
-        options = {"indent": 2, "ensure_ascii": False, "default": _json_default}
+        options = {"indent": 2, "ensure_ascii": False, "default": _json_default, "allow_nan": False}
         options.update(json_options or {})
         return json.dumps(data, **options)
 
