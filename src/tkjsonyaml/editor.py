@@ -7,7 +7,7 @@ import json
 import math
 from collections.abc import Mapping
 from typing import Any
-from tkinter import StringVar, simpledialog, ttk
+from tkinter import BooleanVar, StringVar, simpledialog, ttk
 
 from jsonschema.exceptions import SchemaError
 from tkinterex import ComboboxEx
@@ -39,6 +39,8 @@ class _EditableTreeview(TreeviewEx):
         self.set_readonly_column("#2")
 
     def start_edit(self, cell_id_pair: tuple) -> bool:
+        if self.schema_mode and self.editor.schema_readonly:
+            return False
         started = super().start_edit(cell_id_pair)
         if started and self._get_cell_type(cell_id_pair).name == "COMBOBOX":
             self.combobox.configure(state="readonly")
@@ -88,6 +90,8 @@ class JsonYamlEditor(ttk.Frame):
         data: Any = None,
         document_format: str = "json",
         schema: Mapping[str, Any] | None = None,
+        show_schema: bool = True,
+        schema_readonly: bool = False,
         json_options: dict[str, Any] | None = None,
         yaml_options: dict[str, Any] | None = None,
         **kwargs,
@@ -96,6 +100,8 @@ class JsonYamlEditor(ttk.Frame):
         self._data: Any = data
         self._format = normalize_format(document_format)
         self._schema: Mapping[str, Any] | None = None
+        self._show_schema = BooleanVar(self, value=show_schema)
+        self._schema_readonly = BooleanVar(self, value=schema_readonly)
         self.json_options = dict(json_options or {})
         self.yaml_options = dict(yaml_options or {})
         self._paths: dict[str, tuple[str | int, ...]] = {}
@@ -121,6 +127,13 @@ class JsonYamlEditor(ttk.Frame):
         ttk.Button(
             toolbar, text="Delete selected", command=self._delete_selected
         ).pack(side="left")
+        ttk.Checkbutton(
+            toolbar, text="Show schema", variable=self._show_schema,
+            command=lambda: self._apply_schema_visibility(),
+        ).pack(side="left", padx=(8, 0))
+        ttk.Checkbutton(
+            toolbar, text="Schema read-only", variable=self._schema_readonly,
+        ).pack(side="left")
         self._status = StringVar(self)
         ttk.Label(
             toolbar, textvariable=self._status, width=72, anchor="w"
@@ -131,15 +144,43 @@ class JsonYamlEditor(ttk.Frame):
         data_tab = ttk.Frame(self.notebook)
         schema_tab = ttk.Frame(self.notebook)
         self.notebook.add(data_tab, text="Data")
-        self.notebook.add(schema_tab, text="Schema")
+        self._schema_tab = schema_tab
         self.tree = _EditableTreeview(data_tab, self)
         self.tree.pack(fill="both", expand=True)
         self.schema_tree = _EditableTreeview(schema_tab, self, schema_mode=True)
         self.schema_tree.pack(fill="both", expand=True)
+        self._apply_schema_visibility()
         if schema is not None:
             self.set_schema(schema)
         else:
             self._rebuild_tree()
+
+    @property
+    def show_schema(self) -> bool:
+        """Whether the Schema tab is visible."""
+        return self._show_schema.get()
+
+    @show_schema.setter
+    def show_schema(self, value: bool) -> None:
+        self._show_schema.set(bool(value))
+        self._apply_schema_visibility()
+
+    @property
+    def schema_readonly(self) -> bool:
+        """Whether the Schema tab rejects edits."""
+        return self._schema_readonly.get()
+
+    @schema_readonly.setter
+    def schema_readonly(self, value: bool) -> None:
+        self._schema_readonly.set(bool(value))
+
+    def _apply_schema_visibility(self) -> None:
+        tabs = self.notebook.tabs()
+        if self.show_schema:
+            if str(self._schema_tab) not in tabs:
+                self.notebook.add(self._schema_tab, text="Schema")
+        elif str(self._schema_tab) in tabs:
+            self.notebook.forget(self._schema_tab)
 
     @property
     def data(self) -> Any:
@@ -307,7 +348,7 @@ class JsonYamlEditor(ttk.Frame):
     def _active_tree(
         self,
     ) -> tuple[_EditableTreeview, dict[str, tuple[str | int, ...]], bool]:
-        schema_mode = self.notebook.index("current") == 1
+        schema_mode = self.notebook.select() == str(self._schema_tab)
         return (
             self.schema_tree if schema_mode else self.tree,
             self._schema_paths if schema_mode else self._paths,
@@ -322,6 +363,9 @@ class JsonYamlEditor(ttk.Frame):
 
     def _add_selected(self, expected: type | None = None) -> None:
         tree, paths, schema_mode = self._active_tree()
+        if schema_mode and self.schema_readonly:
+            self._show_error("Schema is read-only.")
+            return
         selected = tree.selection()
         if not selected:
             self._show_error(_ADD_HINTS[expected])
@@ -370,6 +414,9 @@ class JsonYamlEditor(ttk.Frame):
 
     def _delete_selected(self) -> None:
         tree, paths, schema_mode = self._active_tree()
+        if schema_mode and self.schema_readonly:
+            self._show_error("Schema is read-only.")
+            return
         selected = tree.selection()
         if not selected:
             self._show_error("Select an element to delete.")

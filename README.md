@@ -81,6 +81,22 @@ structural edits can still be made if they do not introduce new errors.
 Editing the Schema tab changes the schema used to validate the document;
 `schema` and `set_schema()` expose that schema to application code.
 
+### Schema tab options (0.2.0)
+
+- **Show schema** checkbox / `show_schema` (default `True`): shows or hides
+  the Schema tab. The schema is still used for validation while hidden.
+- **Schema read-only** checkbox / `schema_readonly` (default `False`): when
+  enabled, the Schema tab cannot be edited, and adding or deleting schema
+  elements is rejected. The Data tab stays editable.
+
+Both can be set in the constructor and changed later through the properties:
+
+```python
+editor = JsonYamlEditor(root, schema=schema, show_schema=True, schema_readonly=True)
+editor.show_schema = False      # hide the Schema tab
+editor.schema_readonly = False  # allow schema edits again
+```
+
 `load(data, document_format=None)` displays an already parsed document, while
 `loads(text, document_format=None)` parses text. `dumps(document_format=None)`
 returns the current document as text. The format can be `"json"`, `"yaml"`, or
