@@ -48,6 +48,9 @@ an object or array and click **Add child**; the new element is added inside the
 selected container, not beside it. The dialog title identifies the selected
 container. Enter the new value as JSON (for example `"text"`, `42`,
 `{"name": "example"}`, or `[]`). For objects, enter a property name as well.
+When adding an entry under a Schema `properties` object, enter the property
+name and select its type instead. The type field also accepts a complete JSON
+Schema value for more advanced definitions.
 Select an element and click **Delete selected** to remove that element itself.
 The root cannot be deleted. Object keys and array indices cannot be edited
 directly.

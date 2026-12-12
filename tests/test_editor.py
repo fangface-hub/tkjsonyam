@@ -4,7 +4,7 @@ import pytest
 tk = pytest.importorskip("tkinter")
 from jsonschema.exceptions import SchemaError
 from tkjsonyaml import JsonYamlEditor
-from tkjsonyaml.editor import _AddDialog
+from tkjsonyaml.editor import _AddDialog, _is_schema_properties_path
 
 
 pytestmark = pytest.mark.skipif(
@@ -203,3 +203,51 @@ def test_schema_tab_buttons_and_property_suggestions():
     editor._add_selected()
     assert editor.data == {"color": "red"}
     root.destroy()
+
+
+@pytest.mark.parametrize(
+    ("input_value", "expected"),
+    [
+        ("object", {"type": "object"}),
+        ("null", {"type": "null"}),
+        ('{"type": "string", "minLength": 2}', {"type": "string", "minLength": 2}),
+    ],
+)
+def test_add_schema_property_with_type_choice_or_custom_schema(input_value, expected):
+    root = tk.Tk()
+    root.withdraw()
+    editor = JsonYamlEditor(root, data={}, schema={"properties": {}})
+    editor.notebook.select(1)
+    schema_root = editor.schema_tree.get_children("")[0]
+    editor.schema_tree.selection_set(editor.schema_tree.get_children(schema_root)[0])
+
+    def add_property():
+        dialog = next(widget for widget in editor.winfo_children() if isinstance(widget, _AddDialog))
+        assert dialog.name.winfo_class() == "TEntry"
+        assert dialog.value.winfo_class() == "TCombobox"
+        assert dialog.value.get() == "string"
+        dialog.name.insert(0, "sample")
+        dialog.value.set(input_value)
+        dialog.ok()
+
+    root.after(100, add_property)
+    editor._add_selected()
+    assert editor.schema == {"properties": {"sample": expected}}
+    root.destroy()
+
+
+def test_schema_properties_path_distinguishes_property_names_and_schema_keywords():
+    schema = {
+        "properties": {
+            "properties": {"type": "object", "properties": {}},
+            "nested": {"items": {"properties": {}}},
+        },
+        "allOf": [{"properties": {}}],
+        "default": {"properties": {}},
+    }
+    assert _is_schema_properties_path(schema, ("properties",))
+    assert not _is_schema_properties_path(schema, ("properties", "properties"))
+    assert _is_schema_properties_path(schema, ("properties", "properties", "properties"))
+    assert _is_schema_properties_path(schema, ("properties", "nested", "items", "properties"))
+    assert _is_schema_properties_path(schema, ("allOf", 0, "properties"))
+    assert not _is_schema_properties_path(schema, ("default", "properties"))
