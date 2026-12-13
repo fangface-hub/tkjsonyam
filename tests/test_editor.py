@@ -1,10 +1,11 @@
+import json
 import os
 import pytest
 
 tk = pytest.importorskip("tkinter")
 from jsonschema.exceptions import SchemaError
 from tkjsonyaml import JsonYamlEditor
-from tkjsonyaml.editor import _AddDialog, _is_schema_properties_path
+from tkjsonyaml.editor import _AddDialog, _CommentDialog, _is_schema_properties_path
 
 
 pytestmark = pytest.mark.skipif(
@@ -125,7 +126,9 @@ def test_add_dialog_and_buttons_use_schema_suggestions():
         for child in editor.winfo_children()[0].winfo_children()
         if child.winfo_class() == "TButton"
     ]
-    assert button_labels == ["Add child key", "Add selected list item", "Delete selected"]
+    assert button_labels == [
+        "Add child key", "Add selected list item", "Delete selected", "Edit comments"
+    ]
 
     def accept_dialog():
         dialog = next(widget for widget in editor.winfo_children() if isinstance(widget, _AddDialog))
@@ -524,4 +527,165 @@ def test_editor_rejects_nonfinite_json_output():
 
     with pytest.raises(ValueError):
         editor.dumps()
+    root.destroy()
+
+
+def test_comment_dialog_edits_comments_across_format_switches():
+    root = tk.Tk()
+    root.withdraw()
+    editor = JsonYamlEditor(root, document_format="yaml")
+    editor.loads("# header\nfirst: 1\n# before second\nsecond: 2 # old inline\n# footer\n")
+    item = next(item for item, path in editor._paths.items() if path == ("second",))
+    editor.tree.selection_set(item)
+
+    def edit():
+        dialog = next(w for w in editor.winfo_children() if isinstance(w, _CommentDialog))
+        assert dialog.before.get("1.0", "end-1c") == "before second"
+        assert dialog.inline.get() == "old inline"
+        assert dialog.header.get("1.0", "end-1c") == "header"
+        assert dialog.footer.get("1.0", "end-1c") == "footer"
+        dialog.before.delete("1.0", "end")
+        dialog.before.insert("1.0", "new before\nsecond line")
+        dialog.inline.delete(0, "end")
+        dialog.inline.insert(0, "new inline")
+        dialog.footer.delete("1.0", "end")
+        dialog.footer.insert("1.0", "new footer")
+        dialog.ok()
+
+    root.after(20, edit)
+    editor._edit_comments()
+    editor.document_format = "json"
+    assert json.loads(editor.dumps()) == {"first": 1, "second": 2}
+    assert "new inline" not in editor.dumps()
+    editor.document_format = "yaml"
+    output = editor.dumps()
+    assert "# header" in output
+    assert "# new before\n# second line\nsecond: 2" in output
+    assert "# new inline" in output
+    assert output.rstrip().endswith("# new footer")
+    editor.loads('{"new": 3}', "json")
+    assert "new inline" not in editor.dumps("yaml")
+    root.destroy()
+
+
+def test_comment_dialog_available_for_json_and_rejects_schema_tab():
+    root = tk.Tk()
+    root.withdraw()
+    editor = JsonYamlEditor(root, data={"value": 1}, document_format="json")
+    item = next(item for item, path in editor._paths.items() if path == ("value",))
+    editor.tree.selection_set(item)
+
+    def edit():
+        dialog = next(w for w in editor.winfo_children() if isinstance(w, _CommentDialog))
+        dialog.inline.insert(0, "from JSON")
+        dialog.ok()
+
+    root.after(20, edit)
+    editor._edit_comments()
+    assert "from JSON" not in editor.dumps()
+    assert "# from JSON" in editor.dumps("yaml")
+    editor.notebook.select(1)
+    editor._edit_comments()
+    assert "Data tab" in editor._status.get()
+    root.destroy()
+
+
+def test_root_scalar_comments_survive_edits_and_format_switch():
+    root = tk.Tk()
+    root.withdraw()
+    editor = JsonYamlEditor(root, document_format="yaml")
+    editor.loads("# header\n42 # old\n...\n# footer\n")
+
+    def edit():
+        dialog = next(w for w in editor.winfo_children() if isinstance(w, _CommentDialog))
+        assert dialog.header.get("1.0", "end-1c") == "header"
+        assert dialog.inline.get() == "old"
+        assert dialog.footer.get("1.0", "end-1c") == "footer"
+        dialog.inline.delete(0, "end")
+        dialog.inline.insert(0, "updated")
+        dialog.ok()
+
+    root.after(20, edit)
+    editor._edit_comments()
+    assert json.loads(editor.dumps("json")) == 42
+    result = editor.dumps("yaml")
+    assert "# header" in result
+    assert "42" in result and "# updated" in result
+    assert result.rstrip().endswith("# footer")
+    root.destroy()
+
+
+def test_load_preserves_comments_from_parsed_yaml_data():
+    from jsonyamlcore import load_document
+
+    root = tk.Tk()
+    root.withdraw()
+    data = load_document("value: 1 # original\n", "yaml")
+    editor = JsonYamlEditor(root, data=data, document_format="json")
+    assert "# original" in editor.dumps("yaml")
+    editor.load({"plain": 2})
+    assert "# original" not in editor.dumps("yaml")
+    root.destroy()
+
+
+def test_yaml_aliases_and_merge_keys_remain_usable():
+    from jsonyamlcore import load_document
+
+    text = "defaults: &defaults\n  enabled: true\nitem:\n  <<: *defaults\n  name: example\n"
+    root = tk.Tk()
+    root.withdraw()
+    editor = JsonYamlEditor(root, document_format="yaml")
+    editor.loads(text)
+    assert editor.data["item"]["enabled"] is True
+    result = editor.dumps()
+    assert load_document(result, "yaml") == editor.data
+    assert "<<:" in result
+    root.destroy()
+
+
+def test_empty_comments_can_be_removed_and_added():
+    root = tk.Tk()
+    root.withdraw()
+    editor = JsonYamlEditor(root, document_format="yaml")
+    editor.loads("#\na: 1 #\n")
+    item = next(item for item, path in editor._paths.items() if path == ("a",))
+    editor.tree.selection_set(item)
+
+    def remove():
+        dialog = next(w for w in editor.winfo_children() if isinstance(w, _CommentDialog))
+        assert dialog.empty_flags[1].get()
+        assert dialog.empty_flags[2].get()
+        dialog.empty_flags[1].set(False)
+        dialog.empty_flags[2].set(False)
+        dialog.ok()
+
+    root.after(20, remove)
+    editor._edit_comments()
+    assert "#" not in editor.dumps()
+
+    def add():
+        dialog = next(w for w in editor.winfo_children() if isinstance(w, _CommentDialog))
+        dialog.empty_flags[1].set(True)
+        dialog.empty_flags[2].set(True)
+        dialog.ok()
+
+    root.after(20, add)
+    editor._edit_comments()
+    result = editor.dumps()
+    assert result.startswith("#\n")
+    assert result.rstrip().endswith("#")
+    root.destroy()
+
+
+def test_sequence_deletion_keeps_comments_on_remaining_items():
+    root = tk.Tk()
+    root.withdraw()
+    editor = JsonYamlEditor(root, document_format="yaml")
+    editor.loads("items:\n- one # first\n- two # second\n- three # third\n")
+    editor._delete_value(("items", 0))
+    result = editor.dumps()
+    assert "# first" not in result
+    assert "two  # second" in result
+    assert "three  # third" in result
+    assert json.loads(editor.dumps("json")) == {"items": ["two", "three"]}
     root.destroy()
