@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import copy
+import re
+from urllib.parse import unquote
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -24,6 +26,8 @@ def schema_enums(
         values = candidate.get("enum")
         if isinstance(values, list):
             result.extend(values)
+        elif "const" in candidate:
+            result.append(candidate["const"])
     return result
 
 
@@ -47,6 +51,8 @@ def schemas_at_path(
             else:
                 properties = candidate.get("properties", {})
                 child = properties.get(part) if isinstance(properties, Mapping) else None
+                if child is None:
+                    child = _pattern_property(candidate, part)
                 if child is None:
                     child = candidate.get("additionalProperties")
             if isinstance(child, Mapping):
@@ -156,6 +162,10 @@ def _expand(
                     _expand([target], root, seen | {reference})
                 )
         expanded.append(schema)
+        for keyword in ("then", "else"):
+            branch = schema.get(keyword)
+            if isinstance(branch, Mapping):
+                expanded.extend(_expand([branch], root, seen))
         for keyword in ("allOf", "anyOf", "oneOf"):
             branches = schema.get(keyword, [])
             if isinstance(branches, list):
@@ -172,12 +182,43 @@ def _expand(
 def _resolve_reference(root: Mapping[str, Any], reference: str) -> Any:
     if reference == "#":
         return root
+    if reference.startswith("#") and not reference.startswith("#/"):
+        return _find_anchor(root, unquote(reference[1:]))
     if not reference.startswith("#/"):
         return None
     value: Any = root
     for token in reference[2:].split("/"):
-        key = token.replace("~1", "/").replace("~0", "~")
+        key = unquote(token).replace("~1", "/").replace("~0", "~")
         if not isinstance(value, Mapping) or key not in value:
             return None
         value = value[key]
     return value
+
+
+def _pattern_property(schema: Mapping[str, Any], name: str) -> Any:
+    patterns = schema.get("patternProperties")
+    if not isinstance(patterns, Mapping):
+        return None
+    for pattern, child in patterns.items():
+        try:
+            if re.search(pattern, name):
+                return child
+        except re.error:
+            continue
+    return None
+
+
+def _find_anchor(node: Any, name: str) -> Any:
+    if isinstance(node, Mapping):
+        if node.get("$anchor") == name or node.get("$id") == f"#{name}":
+            return node
+        children = node.values()
+    elif isinstance(node, list):
+        children = node
+    else:
+        return None
+    for child in children:
+        found = _find_anchor(child, name)
+        if found is not None:
+            return found
+    return None

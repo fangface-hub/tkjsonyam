@@ -279,3 +279,22 @@ def test_integer_can_be_edited_to_float_and_literal_style_is_kept():
         _parse_scalar("nan", 1)
     result = _parse_scalar("x\ny", LiteralScalarString("a"))
     assert isinstance(result, LiteralScalarString)
+
+
+def test_enum_options_are_narrowed_by_matching_oneof_branch():
+    root = tk.Tk()
+    root.withdraw()
+    editor = JsonYamlEditor(
+        root,
+        data={"kind": "a", "v": "x"},
+        schema={
+            "type": "object",
+            "oneOf": [
+                {"properties": {"kind": {"const": "a"}, "v": {"enum": ["x", "y"]}}},
+                {"properties": {"kind": {"const": "b"}, "v": {"enum": ["z"]}}},
+            ],
+        },
+    )
+
+    assert editor._enum_values(("v",)) == ["x", "y"]
+    root.destroy()
