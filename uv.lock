@@ -57,6 +57,19 @@ wheels = [
 ]
 
 [[package]]
+name = "jsonyamlcore"
+version = "0.1.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "jsonschema" },
+    { name = "ruamel-yaml" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/69/fa/9804f9d138d2bddb4cd951341251f12d01899048216efc68a7c60a702ccf/jsonyamlcore-0.1.1.tar.gz", hash = "sha256:fa363c3592dccf3e838e004fc4fdeed13a659e643779af43ac0b8160686b3b04", size = 24709, upload-time = "2026-12-13T03:12:55.554Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/99/6a/42caa2cb2777248cb4007a2b941d4ce9b907f11a7249a14f5181282923c8/jsonyamlcore-0.1.1-py3-none-any.whl", hash = "sha256:f9d3aed0880fd61cb4459bd0de80a9a057d71c7c40d62df5ca48c0bb7a33e830", size = 7296, upload-time = "2026-12-13T03:12:54.474Z" },
+]
+
+[[package]]
 name = "packaging"
 version = "26.4"
 source = { registry = "https://pypi.org/simple" }
@@ -241,11 +254,10 @@ wheels = [
 
 [[package]]
 name = "tkjsonyaml"
-version = "0.1.1"
+version = "0.3.0"
 source = { editable = "." }
 dependencies = [
-    { name = "jsonschema" },
-    { name = "ruamel-yaml" },
+    { name = "jsonyamlcore" },
     { name = "tkinterex" },
     { name = "treeviewex" },
 ]
@@ -257,8 +269,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "jsonschema", specifier = ">=4.26.0" },
-    { name = "ruamel-yaml", specifier = ">=0.19.1" },
+    { name = "jsonyamlcore", specifier = ">=0.1.1" },
     { name = "tkinterex", specifier = ">=1.2.1" },
     { name = "treeviewex", specifier = ">=1.2.2" },
 ]

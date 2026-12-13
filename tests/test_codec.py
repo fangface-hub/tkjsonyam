@@ -3,6 +3,15 @@ import json
 from tkjsonyaml.codec import dump_document, load_document
 
 
+def test_compatibility_exports_use_jsonyamlcore():
+    from jsonyamlcore.codec import dump_document as core_dump
+    from jsonyamlcore.schema import schema_default as core_default
+    from tkjsonyaml.schema import schema_default
+
+    assert dump_document is core_dump
+    assert schema_default is core_default
+
+
 def test_json_options_are_forwarded():
     assert dump_document(
         {"answer": 42}, "json", json_options={"indent": 4}

@@ -298,3 +298,31 @@ def test_enum_options_are_narrowed_by_matching_oneof_branch():
 
     assert editor._enum_values(("v",)) == ["x", "y"]
     root.destroy()
+
+
+def test_core_schema_suggestions_work_in_editor():
+    root = tk.Tk()
+    root.withdraw()
+    editor = JsonYamlEditor(
+        root,
+        data={"x-mode": "red", "color": "red"},
+        schema={
+            "$defs": {"colors": {"$anchor": "colors", "enum": ["red", "blue"]}},
+            "patternProperties": {"^x-": {"const": "red"}},
+            "properties": {"color": {"$ref": "#colors"}},
+        },
+    )
+
+    assert editor._enum_values(("x-mode",)) == ["red"]
+    assert editor._enum_values(("color",)) == ["red", "blue"]
+    root.destroy()
+
+
+def test_editor_rejects_nonfinite_json_output():
+    root = tk.Tk()
+    root.withdraw()
+    editor = JsonYamlEditor(root, data={"value": float("nan")})
+
+    with pytest.raises(ValueError):
+        editor.dumps()
+    root.destroy()

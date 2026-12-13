@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import copy
 import json
-import math
 from collections.abc import Mapping
 from typing import Any
 from tkinter import BooleanVar, StringVar, simpledialog, ttk
@@ -12,13 +11,26 @@ from tkinter import BooleanVar, StringVar, simpledialog, ttk
 from tkinterex import ComboboxEx
 from treeviewex import TreeviewEx
 
-from tkjsonyaml.codec import dump_document, load_document, normalize_format
-from tkjsonyaml.schema import (
+from jsonyamlcore import (
+    dump_document,
+    load_document,
+    normalize_format,
     schema_default,
     schema_enums,
     schema_properties,
     validate_data,
     validate_schema,
+)
+from jsonyamlcore.values import (
+    enum_equal as _enum_equal,
+    enum_label as _enum_label,
+    get_at_path as _get_at_path,
+    is_scalar as _is_scalar,
+    is_schema_properties_path as _is_schema_properties_path,
+    parse_scalar as _parse_scalar,
+    scalar_text as _scalar_text,
+    set_at_path as _set_at_path,
+    type_name as _type_name,
 )
 
 
@@ -593,127 +605,3 @@ _ADD_HINTS = {
     None: "Select an object or array to add an element.",
 }
 _SCHEMA_TYPES = ("string", "number", "integer", "object", "array", "boolean", "null")
-
-
-def _is_schema_properties_path(schema: Any, path: tuple[str | int, ...]) -> bool:
-    """Distinguish a properties keyword from a property with that name."""
-    schema_maps = {"properties", "patternProperties", "$defs", "definitions",
-                   "dependentSchemas", "dependencies"}
-    schema_values = {"additionalProperties", "unevaluatedProperties", "propertyNames",
-                     "items", "additionalItems", "contains", "unevaluatedItems",
-                     "not", "if", "then", "else", "contentSchema"}
-    schema_lists = {"allOf", "anyOf", "oneOf", "prefixItems"}
-    current = schema
-    context = "schema"
-    for index, part in enumerate(path):
-        if context == "schema":
-            if not isinstance(current, Mapping):
-                return False
-            if part == "properties" and index == len(path) - 1:
-                return isinstance(current.get(part), Mapping)
-            if part in schema_maps:
-                context = "map"
-            elif part in schema_lists:
-                context = "list"
-            elif part in schema_values:
-                context = "list" if part == "items" and isinstance(current.get(part), list) else "schema"
-            else:
-                return False
-        elif context == "map":
-            context = "schema"
-        elif context == "list":
-            if not isinstance(part, int):
-                return False
-            context = "schema"
-        current = current[part]
-    return False
-
-
-def _type_name(value: Any) -> str:
-    if value is None:
-        return "null"
-    if isinstance(value, bool):
-        return "boolean"
-    if isinstance(value, (int, float)):
-        return "number"
-    if isinstance(value, Mapping):
-        return "object"
-    if isinstance(value, (list, tuple)):
-        return "array"
-    return "string"
-
-
-def _scalar_text(value: Any) -> str:
-    if value is None:
-        return "null"
-    if value is True:
-        return "true"
-    if value is False:
-        return "false"
-    return str(value)
-
-
-def _enum_label(value: Any) -> str:
-    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
-
-
-def _is_scalar(value: Any) -> bool:
-    return value is None or isinstance(value, (str, int, float, bool))
-
-
-def _enum_equal(left: Any, right: Any) -> bool:
-    if isinstance(left, bool) or isinstance(right, bool):
-        return type(left) is type(right) and left == right
-    return left == right
-
-
-def _parse_scalar(text: str, current: Any) -> Any:
-    if isinstance(current, str):
-        # Keep ruamel scalar styles (literal/folded/quoted) when editing.
-        return type(current)(text) if type(current) is not str else text
-    if isinstance(current, bool):
-        if text not in {"true", "false"}:
-            raise ValueError("Enter 'true' or 'false'.")
-        return text == "true"
-    if current is None:
-        if text != "null":
-            raise ValueError("Enter 'null'.")
-        return None
-    if isinstance(current, int):
-        try:
-            return int(text)
-        except ValueError:
-            pass
-        try:
-            value = float(text)
-        except ValueError as error:
-            raise ValueError("Enter a number.") from error
-        if not math.isfinite(value):
-            raise ValueError("Enter a finite number.")
-        return value
-    if isinstance(current, float):
-        try:
-            value = float(text)
-        except ValueError as error:
-            raise ValueError("Enter a number.") from error
-        if not math.isfinite(value):
-            raise ValueError("Enter a finite number.")
-        return value
-    raise ValueError(f"Values of type {_type_name(current)} cannot be edited.")
-
-
-def _get_at_path(data: Any, path: tuple[str | int, ...]) -> Any:
-    value = data
-    for part in path:
-        value = value[part]
-    return value
-
-
-def _set_at_path(
-    data: Any, path: tuple[str | int, ...], value: Any
-) -> Any:
-    if not path:
-        return value
-    parent = _get_at_path(data, path[:-1])
-    parent[path[-1]] = value
-    return data

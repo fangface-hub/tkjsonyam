@@ -25,6 +25,10 @@ pip install tkjsonyaml
 ```
 
 The package requires Python 3.12 or newer and Tkinter.
+JSON/YAML parsing, serialization, and schema helpers are provided by
+[`jsonyamlcore`](https://github.com/fangface-hub/jsonyamlcore), installed
+automatically as a dependency. Existing `tkjsonyaml.codec` and
+`tkjsonyaml.schema` imports remain available as compatibility exports.
 
 ## Usage
 
@@ -116,13 +120,12 @@ Runtime dependencies and their licenses:
 
 | Package | Version | License |
 | --- | --- | --- |
-| [jsonschema](https://github.com/python-jsonschema/jsonschema) | >=4.26.0 | MIT |
-| [ruamel.yaml](https://sourceforge.net/p/ruamel-yaml/) | >=0.19.1 | MIT |
+| [jsonyamlcore](https://github.com/fangface-hub/jsonyamlcore) | >=0.1.1 | MIT |
 | [tkinterex](https://github.com/fangface-hub/tkinterex) | >=1.2.1 | MIT |
 | [treeviewex](https://github.com/fangface-hub/treeviewex) | >=1.2.2 | MIT |
 
 Development-only dependency: [pytest](https://github.com/pytest-dev/pytest)
-(MIT). Transitive dependencies (for example `attrs`, `referencing`,
+(MIT). Transitive dependencies (including `jsonschema`, `ruamel.yaml`, `attrs`, `referencing`,
 `rpds-py`) keep their own licenses; list the full installed set with
 `pip show <package>` or `uv pip list`.
 
