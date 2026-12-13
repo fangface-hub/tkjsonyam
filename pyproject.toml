@@ -1,14 +1,13 @@
 [project]
 name = "tkjsonyaml"
-version = "0.2.4"
+version = "0.3.0"
 description = "A Tkinter widget for viewing and editing JSON and YAML documents."
 readme = "README.md"
 requires-python = ">=3.12"
 license = "MIT"
 authors = [{ name = "fangface" }]
 dependencies = [
-    "jsonschema>=4.26.0",
-    "ruamel.yaml>=0.19.1",
+    "jsonyamlcore>=0.1.1",
     "tkinterex>=1.2.1",
     "treeviewex>=1.2.2",
 ]
