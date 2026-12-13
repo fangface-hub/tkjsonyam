@@ -6,7 +6,7 @@ import copy
 import json
 from collections.abc import Mapping
 from typing import Any
-from tkinter import BooleanVar, StringVar, simpledialog, ttk
+from tkinter import BooleanVar, StringVar, Text, simpledialog, ttk
 
 from tkinterex import ComboboxEx
 from treeviewex import TreeviewEx
@@ -33,6 +33,28 @@ from jsonyamlcore.values import (
     set_at_path as _set_at_path,
     type_name as _type_name,
 )
+
+from .comments import CommentStore
+
+
+def _comments_from_data(data: Any) -> CommentStore:
+    seen: set[int] = set()
+
+    def has_comments(value: Any) -> bool:
+        if id(value) in seen:
+            return False
+        seen.add(id(value))
+        if hasattr(value, "ca"):
+            return True
+        if isinstance(value, Mapping):
+            return any(has_comments(child) for child in value.values())
+        if isinstance(value, (list, tuple)):
+            return any(has_comments(child) for child in value)
+        return False
+
+    if has_comments(data):
+        return CommentStore.from_yaml(dump_document(data, "yaml"))
+    return CommentStore()
 
 
 class _EditableTreeview(TreeviewEx):
@@ -111,6 +133,7 @@ class JsonYamlEditor(ttk.Frame):
     ):
         super().__init__(master, **kwargs)
         self._data: Any = copy.deepcopy(data)
+        self._comments = _comments_from_data(self._data)
         self._format = normalize_format(document_format)
         self._schema: Mapping[str, Any] | None = None
         self._show_schema = BooleanVar(self, value=show_schema)
@@ -139,6 +162,9 @@ class JsonYamlEditor(ttk.Frame):
         ).pack(side="left")
         ttk.Button(
             toolbar, text="Delete selected", command=self._delete_selected
+        ).pack(side="left")
+        ttk.Button(
+            toolbar, text="Edit comments", command=self._edit_comments
         ).pack(side="left")
         ttk.Checkbutton(
             toolbar, text="Show schema", variable=self._show_schema,
@@ -224,9 +250,12 @@ class JsonYamlEditor(ttk.Frame):
 
     def load(self, data: Any, document_format: str | None = None) -> None:
         """Display an already parsed JSON- or YAML-compatible value."""
+        new_data = copy.deepcopy(data)
+        comments = _comments_from_data(new_data)
         if document_format is not None:
             self.document_format = document_format
-        self._data = copy.deepcopy(data)
+        self._data = new_data
+        self._comments = comments
         self._rebuild_tree()
 
     def loads(self, text: str, document_format: str | None = None) -> None:
@@ -234,7 +263,12 @@ class JsonYamlEditor(ttk.Frame):
         selected_format = normalize_format(
             document_format or self._format
         )
-        self._data = load_document(text, selected_format)
+        data = load_document(text, selected_format)
+        comments = (
+            CommentStore.from_yaml(text) if selected_format == "yaml" else CommentStore()
+        )
+        self._data = data
+        self._comments = comments
         self.document_format = selected_format
         self._rebuild_tree()
 
@@ -243,6 +277,8 @@ class JsonYamlEditor(ttk.Frame):
         selected_format = normalize_format(
             document_format or self._format
         )
+        if selected_format == "yaml":
+            return self._comments.dump(self._data, self.yaml_options)
         return dump_document(
             self._data,
             selected_format,
@@ -523,6 +559,44 @@ class JsonYamlEditor(ttk.Frame):
         except Exception as error:
             self._show_error(str(error))
 
+    def _edit_comments(self) -> None:
+        tree, paths, schema_mode = self._active_tree()
+        if schema_mode:
+            self._show_error("Comments can only be edited on the Data tab.")
+            return
+        selected = tree.selection()
+        path = paths[selected[0]] if selected else ()
+        before, inline = self._comments.get(path)
+
+        def prepare_comments(before, inline, header, footer, empty_flags):
+            comments = copy.deepcopy(self._comments)
+            presence = (bool(before) or empty_flags[0], bool(inline) or empty_flags[1])
+            if (before, inline) != comments.get(path) or presence != comments.has(path):
+                comments.set(
+                    path, before, inline,
+                    before_present=presence[0], inline_present=presence[1],
+                )
+            header_present = bool(header) or empty_flags[2]
+            footer_present = bool(footer) or empty_flags[3]
+            if header != comments.before or header_present != comments.before_present:
+                comments.before = header
+                comments.before_present = header_present
+            if footer != comments.after or footer_present != comments.after_present:
+                comments.after = footer
+                comments.after_present = footer_present
+            comments.dump(self._data, self.yaml_options)
+            return comments
+
+        dialog = _CommentDialog(
+            self, path, before, inline, self._comments.before, self._comments.after,
+            (*self._comments.has(path), self._comments.before_present,
+             self._comments.after_present), prepare_comments,
+        )
+        if dialog.result is None:
+            return
+        self._comments = dialog.result
+        self._show_error("")
+
     def _check_structure(self, before: Any, candidate: Any, *, schema_mode: bool) -> None:
         if schema_mode:
             validate_schema(candidate)
@@ -575,7 +649,10 @@ class JsonYamlEditor(ttk.Frame):
         candidate = copy.deepcopy(source)
         del _get_at_path(candidate, path[:-1])[path[-1]]
         self._check_structure(source, candidate, schema_mode=schema_mode)
-        del _get_at_path(source, path[:-1])[path[-1]]
+        parent = _get_at_path(source, path[:-1])
+        del parent[path[-1]]
+        if not schema_mode:
+            self._comments.delete(path, sequence=isinstance(parent, list))
         self._rebuild_tree()
 
     def _show_error(self, message: str) -> None:
@@ -583,6 +660,73 @@ class JsonYamlEditor(ttk.Frame):
         if len(message) > 72:
             message = f"{message[:69].rstrip()}..."
         self._status.set(message)
+
+
+class _CommentDialog(simpledialog.Dialog):
+    def __init__(self, parent, path, before, inline, header, footer, present, prepare):
+        self.path = path
+        self.initial = (before, inline, header, footer)
+        self.present = present
+        self.prepare = prepare
+        super().__init__(parent, title="Edit YAML comments")
+
+    def body(self, master):
+        ttk.Label(master, text=f"Selected path: {self.path!r}").grid(
+            row=0, column=0, columnspan=2, sticky="w"
+        )
+        ttk.Label(master, text="Enter comment text without #.").grid(
+            row=1, column=0, columnspan=2, sticky="w"
+        )
+        self.before = self._text_field(
+            master,
+            "Before selected node:" if self.path else "Root uses document header:",
+            2,
+            self.initial[0],
+        )
+        if not self.path:
+            self.before.configure(state="disabled")
+        ttk.Label(master, text="On selected line:").grid(row=3, column=0, sticky="nw")
+        self.inline = ttk.Entry(master, width=55)
+        self.inline.grid(row=3, column=1, sticky="ew")
+        self.inline.insert(0, self.initial[1])
+        self.header = self._text_field(master, "Document header:", 4, self.initial[2])
+        self.footer = self._text_field(master, "Document footer:", 5, self.initial[3])
+        self.empty_flags = []
+        for index, row in enumerate((2, 3, 4, 5)):
+            flag = BooleanVar(master, value=self.present[index] and not self.initial[index])
+            self.empty_flags.append(flag)
+            checkbox = ttk.Checkbutton(master, text="Empty #", variable=flag)
+            checkbox.grid(row=row, column=2, sticky="nw")
+            if index == 0 and not self.path:
+                checkbox.configure(state="disabled")
+        self.error = StringVar(master)
+        ttk.Label(master, textvariable=self.error).grid(
+            row=6, column=0, columnspan=2, sticky="w"
+        )
+        master.columnconfigure(1, weight=1)
+        return self.before if self.path else self.inline
+
+    @staticmethod
+    def _text_field(master, label, row, value):
+        ttk.Label(master, text=label).grid(row=row, column=0, sticky="nw")
+        widget = Text(master, width=55, height=3, wrap="word")
+        widget.grid(row=row, column=1, sticky="ew")
+        widget.insert("1.0", value)
+        return widget
+
+    def validate(self) -> bool:
+        try:
+            self.result = self.prepare(
+                self.before.get("1.0", "end-1c"),
+                self.inline.get(),
+                self.header.get("1.0", "end-1c"),
+                self.footer.get("1.0", "end-1c"),
+                tuple(flag.get() for flag in self.empty_flags),
+            )
+        except Exception as error:
+            self.error.set(str(error))
+            return False
+        return True
 
 
 class _AddDialog(simpledialog.Dialog):

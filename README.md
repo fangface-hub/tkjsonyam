@@ -16,7 +16,8 @@ to edit it; `enum` values use a read-only combobox.
 ![Schema tab](https://raw.githubusercontent.com/fangface-hub/tkjsonyaml/main/docs/images/schema-tab.png)
 
 The toolbar provides the format selector (JSON/YAML) and the
-**Add child key**, **Add selected list item** and **Delete selected** buttons.
+**Add child key**, **Add selected list item**, **Delete selected** and
+**Edit comments** buttons.
 
 ## Install
 
@@ -76,6 +77,20 @@ Select an element and click **Delete selected** to remove that element itself.
 The root cannot be deleted. Object keys and array indices cannot be edited
 directly.
 
+On the Data tab, select a node and click **Edit comments** to edit the comment
+before it, its inline comment, and the document header and footer. Enter text
+without the `#` marker; clear a field to remove that comment. With no selection,
+the root node is used. Check **Empty #** to add or retain a comment containing
+only `#`. Comments can also be added to JSON data and remain in
+the editor when switching formats, but are included only in YAML output.
+For the root node, use the document header for preceding comments.
+Loading another document replaces the current document and its comments.
+YAML output may expand flow collections or add a `---` marker to keep comment
+positions distinct. Some ambiguous layouts cannot be represented safely; in
+that case the editor reports an error instead of changing the comments. For
+example, a child reached only through a YAML alias has no separate YAML line
+on which to put its own comment.
+
 When adding data, defined object properties are suggested, and the initial
 value is derived from the corresponding schema (including local `$ref`,
 `default`, `const`, `enum`, types, and required properties). An unambiguous
@@ -127,11 +142,12 @@ Runtime dependencies and their licenses:
 | Package | Version | License |
 | --- | --- | --- |
 | [jsonyamlcore](https://github.com/fangface-hub/jsonyamlcore) | >=0.1.1 | MIT |
+| [ruamel.yaml](https://pypi.org/project/ruamel-yaml/) | >=0.19.1 | MIT |
 | [tkinterex](https://github.com/fangface-hub/tkinterex) | >=1.2.1 | MIT |
 | [treeviewex](https://github.com/fangface-hub/treeviewex) | >=1.2.2 | MIT |
 
 Development-only dependency: [pytest](https://github.com/pytest-dev/pytest)
-(MIT). Transitive dependencies (including `jsonschema`, `ruamel.yaml`, `attrs`, `referencing`,
+(MIT). Transitive dependencies (including `jsonschema`, `attrs`, `referencing`,
 `rpds-py`) keep their own licenses; list the full installed set with
 `pip show <package>` or `uv pip list`.
 

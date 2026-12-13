@@ -8,6 +8,7 @@ license = "MIT"
 authors = [{ name = "fangface" }]
 dependencies = [
     "jsonyamlcore>=0.1.1",
+    "ruamel-yaml>=0.19.1",
     "tkinterex>=1.2.1",
     "treeviewex>=1.2.2",
 ]
