@@ -314,11 +314,35 @@ class JsonYamlEditor(ttk.Frame):
     def _enum_values(self, path: tuple[str | int, ...]) -> list[Any]:
         if self._schema is None:
             return []
-        return [
+        values = [
             value
             for value in schema_enums(self._schema, path)
             if _is_scalar(value)
         ]
+        # With anyOf/oneOf, enums of other branches are not all valid here.
+        if len(values) > 1 and path:
+            values = self._narrow_enum_values(path, values)
+        return values
+
+    def _narrow_enum_values(
+        self, path: tuple[str | int, ...], values: list[Any]
+    ) -> list[Any]:
+        def errors(data: Any) -> set[tuple]:
+            return {
+                (tuple(error.absolute_path), error.validator, error.message)
+                for error in validate_data(self._schema, data)
+            }
+
+        try:
+            baseline = errors(self._data)
+            narrowed = []
+            for value in values:
+                candidate = _set_at_path(copy.deepcopy(self._data), path, value)
+                if not errors(candidate) - baseline:
+                    narrowed.append(value)
+        except Exception:
+            return values
+        return narrowed or values
 
     def _display_value(self, value: Any, enum_values: list[Any]) -> str:
         if enum_values:
