@@ -144,6 +144,205 @@ def test_add_dialog_and_buttons_use_schema_suggestions():
     root.destroy()
 
 
+def test_add_nested_containers_and_scalar_with_schema():
+    root = tk.Tk()
+    root.withdraw()
+    editor = JsonYamlEditor(
+        root,
+        data={},
+        schema={
+            "type": "object",
+            "$defs": {"entry": {"type": "object", "properties": {"name": {"type": "string"}}}},
+            "properties": {
+                "settings": {
+                    "type": "object",
+                    "properties": {"items": {"type": "array", "items": {"$ref": "#/$defs/entry"}}},
+                }
+            },
+        },
+    )
+
+    def add_at(path, expected_kind, *, value=None):
+        item = next(item for item, item_path in editor._paths.items() if item_path == path)
+        editor.tree.selection_set(item)
+
+        def accept():
+            dialog = next(w for w in editor.winfo_children() if isinstance(w, _AddDialog))
+            assert dialog.kind.get() == expected_kind
+            if value is not None:
+                dialog.value.delete(0, "end")
+                dialog.value.insert(0, value)
+            else:
+                assert dialog.value.get() == ""
+                assert str(dialog.value.cget("state")) == "disabled"
+            dialog.ok()
+
+        root.after(20, accept)
+        editor._add_selected()
+
+    add_at((), "Empty object")
+    add_at(("settings",), "Empty array")
+    add_at(("settings", "items"), "Empty object")
+    add_at(("settings", "items", 0), "JSON value", value='"example"')
+    expected = {"settings": {"items": [{"name": "example"}]}}
+    assert editor.data == expected
+    for document_format in ("json", "yaml"):
+        serialized = editor.dumps(document_format)
+        editor.loads(serialized, document_format)
+        assert editor.data == expected
+    root.destroy()
+
+
+@pytest.mark.parametrize(
+    "property_schema",
+    [
+        {"oneOf": [{"type": "object"}, {"type": "array"}]},
+        {"anyOf": [{"type": "object"}, {"type": "string"}]},
+        {"type": ["object", "array"]},
+    ],
+)
+def test_ambiguous_schema_requires_explicit_value_type(property_schema):
+    root = tk.Tk()
+    root.withdraw()
+    editor = JsonYamlEditor(
+        root, data={}, schema={"properties": {"value": property_schema}}
+    )
+    editor.tree.selection_set(editor.tree.get_children("")[0])
+
+    def accept():
+        dialog = next(w for w in editor.winfo_children() if isinstance(w, _AddDialog))
+        assert dialog.kind.get() == ""
+        assert not dialog.validate()
+        assert dialog.error.get() == "Select a value type."
+        dialog.kind.set("Empty object")
+        dialog._update_value_state()
+        dialog.ok()
+
+    root.after(20, accept)
+    editor._add_child_key()
+    assert editor.data == {"value": {}}
+    root.destroy()
+
+
+def test_parent_branches_and_changing_property_update_value_type():
+    root = tk.Tk()
+    root.withdraw()
+    editor = JsonYamlEditor(
+        root,
+        data={},
+        schema={
+            "properties": {"clear": {"type": "array"}},
+            "anyOf": [
+                {"properties": {"choice": {"type": "object"}}},
+                {"properties": {"choice": {"type": "string"}}},
+            ],
+        },
+    )
+    editor.tree.selection_set(editor.tree.get_children("")[0])
+
+    def accept():
+        dialog = next(w for w in editor.winfo_children() if isinstance(w, _AddDialog))
+        dialog.name.set("choice")
+        dialog._suggest()
+        assert dialog.kind.get() == ""
+        dialog.name.set("clear")
+        dialog._suggest()
+        assert dialog.kind.get() == "Empty array"
+        dialog.ok()
+
+    root.after(20, accept)
+    editor._add_child_key()
+    assert editor.data == {"clear": []}
+    root.destroy()
+
+
+def test_unconstrained_parent_branch_does_not_choose_a_type():
+    root = tk.Tk()
+    root.withdraw()
+    editor = JsonYamlEditor(
+        root,
+        data={},
+        schema={"anyOf": [{"properties": {"value": {"type": "object"}}}, {}]},
+    )
+    editor.tree.selection_set(editor.tree.get_children("")[0])
+
+    def accept():
+        dialog = next(w for w in editor.winfo_children() if isinstance(w, _AddDialog))
+        assert dialog.kind.get() == ""
+        dialog.kind.set("JSON value")
+        dialog._update_value_state()
+        dialog.value.insert(0, '"text"')
+        dialog.ok()
+
+    root.after(20, accept)
+    editor._add_child_key()
+    assert editor.data == {"value": "text"}
+    root.destroy()
+
+
+def test_empty_container_still_respects_schema_validation():
+    root = tk.Tk()
+    root.withdraw()
+    editor = JsonYamlEditor(
+        root,
+        data={},
+        schema={
+            "properties": {
+                "value": {
+                    "type": "object",
+                    "required": ["name"],
+                    "properties": {"name": {"type": "string"}},
+                }
+            }
+        },
+    )
+    editor.tree.selection_set(editor.tree.get_children("")[0])
+
+    def accept_empty():
+        dialog = next(w for w in editor.winfo_children() if isinstance(w, _AddDialog))
+        assert dialog.kind.get() == "Schema suggestion"
+        dialog.kind.set("Empty object")
+        dialog._update_value_state()
+        dialog.ok()
+
+    root.after(20, accept_empty)
+    editor._add_child_key()
+    assert editor.data == {}
+    assert "required property" in editor._status.get()
+    root.destroy()
+
+
+def test_no_schema_retains_json_input_and_offers_container_choice():
+    root = tk.Tk()
+    root.withdraw()
+    editor = JsonYamlEditor(root, data={})
+    editor.tree.selection_set(editor.tree.get_children("")[0])
+
+    def add_scalar():
+        dialog = next(w for w in editor.winfo_children() if isinstance(w, _AddDialog))
+        assert dialog.kind.get() == "JSON value"
+        dialog.name.set("count")
+        dialog.value.delete(0, "end")
+        dialog.value.insert(0, "42")
+        dialog.ok()
+
+    root.after(20, add_scalar)
+    editor._add_child_key()
+    assert editor.data == {"count": 42}
+
+    def add_array():
+        dialog = next(w for w in editor.winfo_children() if isinstance(w, _AddDialog))
+        dialog.name.set("items")
+        dialog.kind.set("Empty array")
+        dialog._update_value_state()
+        dialog.ok()
+
+    root.after(20, add_array)
+    editor._add_child_key()
+    assert editor.data == {"count": 42, "items": []}
+    root.destroy()
+
+
 def test_invalid_existing_document_can_be_repaired_incrementally():
     root = tk.Tk()
     root.withdraw()
