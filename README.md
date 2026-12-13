@@ -15,7 +15,12 @@ to edit it; `enum` values use a read-only combobox.
 
 ![Schema tab](https://raw.githubusercontent.com/fangface-hub/tkjsonyaml/main/docs/images/schema-tab.png)
 
-The toolbar provides the format selector (JSON/YAML) and the
+**Error details** – the current error in a scrollable window.
+
+![Error details](https://raw.githubusercontent.com/fangface-hub/tkjsonyaml/main/docs/images/error-details.png)
+
+The toolbar provides the format selector (JSON/YAML), schema controls, an
+error-status button, and the
 **Add child key**, **Add selected list item**, **Delete selected** and
 **Edit comments** buttons.
 
@@ -101,12 +106,16 @@ validation still applies, so constraints such as required properties or
 minimum array length can reject an empty container.
 JSON Schema `enum` values are shown in a read-only combobox. Changes that
 introduce document validation errors or make the schema itself invalid are
-rejected. Existing document validation errors are displayed in the toolbar;
+rejected. The toolbar shows **Error details** when an error is present; click
+it to open a resizable, scrollable window containing the full message. The
+window updates if the error changes or clears. **No errors** is disabled when
+there is no current error.
+Existing document validation errors are reported in the toolbar;
 structural edits can still be made if they do not introduce new errors.
 Editing the Schema tab changes the schema used to validate the document;
 `schema` and `set_schema()` expose that schema to application code.
 
-### Schema tab options (0.2.0)
+### Schema tab options
 
 - **Show schema** checkbox / `show_schema` (default `True`): shows or hides
   the Schema tab. The schema is still used for validation while hidden.
@@ -120,6 +129,26 @@ Both can be set in the constructor and changed later through the properties:
 editor = JsonYamlEditor(root, schema=schema, show_schema=True, schema_readonly=True)
 editor.show_schema = False      # hide the Schema tab
 editor.schema_readonly = False  # allow schema edits again
+```
+
+The following constructor options control the two toolbar checkboxes, not the
+underlying settings. Each defaults to `True`:
+
+- `show_schema_checkbox_visible` and `show_schema_checkbox_enabled`
+- `schema_readonly_checkbox_visible` and `schema_readonly_checkbox_enabled`
+
+Set a `*_visible` option to `False` to hide that checkbox, or a `*_enabled`
+option to `False` to display it disabled. Hidden and disabled controls still
+apply `show_schema` and `schema_readonly`; application code can change those
+properties at any time. For example, an embedded editor can show a read-only
+schema without exposing either control:
+
+```python
+editor = JsonYamlEditor(
+    root, schema=schema, show_schema=True, schema_readonly=True,
+    show_schema_checkbox_visible=False,
+    schema_readonly_checkbox_visible=False,
+)
 ```
 
 `load(data, document_format=None)` displays an already parsed document, while

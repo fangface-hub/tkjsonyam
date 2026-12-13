@@ -6,7 +6,7 @@ import copy
 import json
 from collections.abc import Mapping
 from typing import Any
-from tkinter import BooleanVar, StringVar, Text, simpledialog, ttk
+from tkinter import BooleanVar, StringVar, Text, Toplevel, simpledialog, ttk
 
 from tkinterex import ComboboxEx
 from treeviewex import TreeviewEx
@@ -106,7 +106,7 @@ class _EditableTreeview(TreeviewEx):
             self.editor._rebuild_tree()
         else:
             self.set(row_id, "#2", _type_name(parsed))
-            self.editor._show_error("")
+            self.editor._update_validation_status()
 
 
 class JsonYamlEditor(ttk.Frame):
@@ -116,6 +116,9 @@ class JsonYamlEditor(ttk.Frame):
     applied to a round-trip ``ruamel.yaml.YAML`` instance; the ``indent``
     option accepts either an integer or the keyword mapping accepted by
     ``YAML.indent``.
+
+    The ``*_checkbox_visible`` and ``*_checkbox_enabled`` options control
+    each schema toolbar checkbox independently of its associated setting.
     """
 
     def __init__(
@@ -127,6 +130,10 @@ class JsonYamlEditor(ttk.Frame):
         schema: Mapping[str, Any] | None = None,
         show_schema: bool = True,
         schema_readonly: bool = False,
+        show_schema_checkbox_visible: bool = True,
+        show_schema_checkbox_enabled: bool = True,
+        schema_readonly_checkbox_visible: bool = True,
+        schema_readonly_checkbox_enabled: bool = True,
         json_options: dict[str, Any] | None = None,
         yaml_options: dict[str, Any] | None = None,
         **kwargs,
@@ -166,17 +173,27 @@ class JsonYamlEditor(ttk.Frame):
         ttk.Button(
             toolbar, text="Edit comments", command=self._edit_comments
         ).pack(side="left")
-        ttk.Checkbutton(
+        self._show_schema_checkbox = ttk.Checkbutton(
             toolbar, text="Show schema", variable=self._show_schema,
-            command=lambda: self._apply_schema_visibility(),
-        ).pack(side="left", padx=(8, 0))
-        ttk.Checkbutton(
+            command=self._apply_schema_visibility,
+            state="normal" if show_schema_checkbox_enabled else "disabled",
+        )
+        if show_schema_checkbox_visible:
+            self._show_schema_checkbox.pack(side="left", padx=(8, 0))
+        self._schema_readonly_checkbox = ttk.Checkbutton(
             toolbar, text="Schema read-only", variable=self._schema_readonly,
-        ).pack(side="left")
+            state="normal" if schema_readonly_checkbox_enabled else "disabled",
+        )
+        if schema_readonly_checkbox_visible:
+            self._schema_readonly_checkbox.pack(side="left")
         self._status = StringVar(self)
-        ttk.Label(
-            toolbar, textvariable=self._status, width=72, anchor="w"
-        ).pack(side="left", fill="x", expand=True)
+        self._error_detail = ""
+        self._error_dialog: Toplevel | None = None
+        self._error_text: Text | None = None
+        self._error_button = ttk.Button(
+            toolbar, text="No errors", state="disabled", command=self._show_error_dialog
+        )
+        self._error_button.pack(side="left", padx=(8, 0))
 
         self.notebook = ttk.Notebook(self)
         self.notebook.pack(fill="both", expand=True)
@@ -316,6 +333,9 @@ class JsonYamlEditor(ttk.Frame):
                     tree.selection_set(item)
                     tree.see(item)
                     break
+        self._update_validation_status()
+
+    def _update_validation_status(self) -> None:
         if self._schema is not None:
             errors = validate_data(self._schema, self._data)
             if errors:
@@ -595,7 +615,7 @@ class JsonYamlEditor(ttk.Frame):
         if dialog.result is None:
             return
         self._comments = dialog.result
-        self._show_error("")
+        self._update_validation_status()
 
     def _check_structure(self, before: Any, candidate: Any, *, schema_mode: bool) -> None:
         if schema_mode:
@@ -656,10 +676,49 @@ class JsonYamlEditor(ttk.Frame):
         self._rebuild_tree()
 
     def _show_error(self, message: str) -> None:
-        message = " ".join(message.split())
-        if len(message) > 72:
-            message = f"{message[:69].rstrip()}..."
-        self._status.set(message)
+        self._error_detail = message
+        summary = " ".join(message.split())
+        if len(summary) > 72:
+            summary = f"{summary[:69].rstrip()}..."
+        self._status.set(summary)
+        self._error_button.configure(
+            text="Error details" if message else "No errors",
+            state="normal" if message else "disabled",
+        )
+        self._update_error_dialog()
+
+    def _show_error_dialog(self) -> None:
+        if not self._error_detail:
+            return
+        if self._error_dialog is None or not self._error_dialog.winfo_exists():
+            dialog = Toplevel(self)
+            dialog.title("Error details")
+            dialog.transient(self.winfo_toplevel())
+            dialog.columnconfigure(0, weight=1)
+            dialog.rowconfigure(0, weight=1)
+            text = Text(dialog, width=80, height=12, wrap="word")
+            scrollbar = ttk.Scrollbar(dialog, orient="vertical", command=text.yview)
+            text.configure(yscrollcommand=scrollbar.set)
+            text.grid(row=0, column=0, sticky="nsew", padx=(8, 0), pady=8)
+            scrollbar.grid(row=0, column=1, sticky="ns", padx=(0, 8), pady=8)
+            ttk.Button(dialog, text="Close", command=dialog.destroy).grid(
+                row=1, column=0, columnspan=2, pady=(0, 8)
+            )
+            self._error_dialog = dialog
+            self._error_text = text
+        self._update_error_dialog()
+        self._error_dialog.deiconify()
+        self._error_dialog.lift()
+
+    def _update_error_dialog(self) -> None:
+        if self._error_dialog is None or not self._error_dialog.winfo_exists():
+            return
+        text = self._error_text
+        if text is not None:
+            text.configure(state="normal")
+            text.delete("1.0", "end")
+            text.insert("1.0", self._error_detail or "No errors.")
+            text.configure(state="disabled")
 
 
 class _CommentDialog(simpledialog.Dialog):

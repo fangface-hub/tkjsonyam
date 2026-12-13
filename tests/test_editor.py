@@ -127,7 +127,8 @@ def test_add_dialog_and_buttons_use_schema_suggestions():
         if child.winfo_class() == "TButton"
     ]
     assert button_labels == [
-        "Add child key", "Add selected list item", "Delete selected", "Edit comments"
+        "Add child key", "Add selected list item", "Delete selected", "Edit comments",
+        "No errors",
     ]
 
     def accept_dialog():
@@ -370,6 +371,134 @@ def test_error_status_is_single_line_and_bounded():
     assert len(editor._status.get()) <= 80
     assert "\n" not in editor._status.get()
     assert editor._status.get().endswith("...")
+    root.destroy()
+
+
+@pytest.mark.parametrize("show_visible", [False, True])
+@pytest.mark.parametrize("show_enabled", [False, True])
+@pytest.mark.parametrize("readonly_visible", [False, True])
+@pytest.mark.parametrize("readonly_enabled", [False, True])
+def test_schema_checkbox_options_are_independent(
+    show_visible, show_enabled, readonly_visible, readonly_enabled
+):
+    root = tk.Tk()
+    editor = JsonYamlEditor(
+        root, data={"x": 1}, schema={"type": "object"},
+        show_schema=True, schema_readonly=True,
+        show_schema_checkbox_visible=show_visible,
+        show_schema_checkbox_enabled=show_enabled,
+        schema_readonly_checkbox_visible=readonly_visible,
+        schema_readonly_checkbox_enabled=readonly_enabled,
+    )
+    editor.pack(fill="both", expand=True)
+    show = editor._show_schema_checkbox
+    readonly = editor._schema_readonly_checkbox
+    assert bool(show.winfo_manager()) is show_visible
+    assert bool(readonly.winfo_manager()) is readonly_visible
+    assert show.instate(["!disabled"]) is show_enabled
+    assert readonly.instate(["!disabled"]) is readonly_enabled
+    assert str(editor._schema_tab) in editor.notebook.tabs()
+    schema_root = editor.schema_tree.get_children("")[0]
+    type_item = editor.schema_tree.get_children(schema_root)[0]
+    assert editor.schema_tree.start_edit((type_item, "#1")) is False
+    editor.notebook.select(editor._schema_tab)
+    editor._delete_selected()
+    assert editor.schema == {"type": "object"}
+
+    show.invoke()
+    readonly.invoke()
+    assert editor.show_schema is not show_enabled
+    assert editor.schema_readonly is not readonly_enabled
+    assert (str(editor._schema_tab) in editor.notebook.tabs()) is not show_enabled
+
+    editor.show_schema = True
+    editor.schema_readonly = False
+    assert str(editor._schema_tab) in editor.notebook.tabs()
+    editor.notebook.select(editor._schema_tab)
+    root.update()
+    assert editor.schema_tree.start_edit((type_item, "#1")) is True
+    editor.schema_tree.cancel_edit()
+    root.destroy()
+
+
+def test_error_details_follow_validation_changes_and_preserve_full_message():
+    root = tk.Tk()
+    root.withdraw()
+    long_name = "required_" + "x" * 200
+    editor = JsonYamlEditor(
+        root, data={}, schema={"type": "object", "required": [long_name, "other"]}
+    )
+    button = editor._error_button
+    assert button.cget("text") == "Error details"
+    assert button.instate(["!disabled"])
+    button.invoke()
+    dialog = editor._error_dialog
+    text = editor._error_text
+    assert dialog is not None and text is not None
+    assert text.get("1.0", "end-1c") == editor._error_detail
+    assert long_name in text.get("1.0", "end-1c")
+    assert text.cget("state") == "disabled"
+
+    editor._add_value((), long_name, 1)
+    assert editor._error_dialog is dialog
+    assert "other" in text.get("1.0", "end-1c")
+    assert long_name not in text.get("1.0", "end-1c")
+    editor._add_value((), "other", 2)
+    assert button.cget("text") == "No errors"
+    assert button.instate(["disabled"])
+    assert text.get("1.0", "end-1c") == "No errors."
+    dialog.destroy()
+    button.invoke()
+    assert not dialog.winfo_exists()
+
+    editor._show_error("first line\n" + "detail " * 100)
+    button.invoke()
+    assert editor._error_text.get("1.0", "end-1c") == "first line\n" + "detail " * 100
+    editor.load({})
+    assert long_name in editor._error_text.get("1.0", "end-1c")
+    editor.set_schema(None)
+    assert editor._error_text.get("1.0", "end-1c") == "No errors."
+    root.destroy()
+
+
+def test_hidden_schema_and_locked_controls_keep_validation_and_readonly():
+    root = tk.Tk()
+    root.withdraw()
+    editor = JsonYamlEditor(
+        root, data={}, schema={"type": "object", "required": ["name"]},
+        show_schema=False, schema_readonly=True,
+        show_schema_checkbox_visible=False,
+        schema_readonly_checkbox_enabled=False,
+    )
+    assert str(editor._schema_tab) not in editor.notebook.tabs()
+    assert "name" in editor._error_detail
+    editor._schema_readonly_checkbox.invoke()
+    assert editor.schema_readonly
+    editor.show_schema = True
+    editor.notebook.select(editor._schema_tab)
+    schema_root = editor.schema_tree.get_children("")[0]
+    editor.schema_tree.selection_set(schema_root)
+    editor._delete_selected()
+    assert editor.schema == {"type": "object", "required": ["name"]}
+    editor.notebook.select(0)
+    editor._add_value((), "name", "example")
+    assert editor._error_button.instate(["disabled"])
+    root.destroy()
+
+
+def test_successful_scalar_edit_retains_remaining_validation_error():
+    root = tk.Tk()
+    root.withdraw()
+    editor = JsonYamlEditor(
+        root, data={"value": 1},
+        schema={"required": ["missing"], "properties": {"value": {"type": "integer"}}},
+    )
+    item = next(item for item, path in editor._paths.items() if path == ("value",))
+    entry = tk.Entry(root)
+    entry.insert(0, "2")
+    editor.tree.update_cell((item, "#1"), entry)
+    assert editor.data["value"] == 2
+    assert "missing" in editor._error_detail
     root.destroy()
 
 
