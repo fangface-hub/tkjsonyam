@@ -65,8 +65,10 @@ trees. Double-click a scalar value to edit it. To add a key, select an
 object and click **Add child key**; to append an item, select a list and click
 **Add selected list item**. The new element is added inside the selected
 container, not beside it, and the wrong container type is rejected. The dialog title identifies the selected
-container. Enter the new value as JSON (for example `"text"`, `42`,
-`{"name": "example"}`, or `[]`). For objects, enter a property name as well.
+container. Choose **Empty object** or **Empty array** to create a container
+without entering JSON, then select it to add its contents. Choose **JSON value**
+to enter a value such as `"text"` or `42`. For objects, enter a property name
+as well. The same choices are available without a schema.
 When adding an entry under a Schema `properties` object, enter the property
 name and select its type instead. The type field also accepts a complete JSON
 Schema value for more advanced definitions.
@@ -76,8 +78,12 @@ directly.
 
 When adding data, defined object properties are suggested, and the initial
 value is derived from the corresponding schema (including local `$ref`,
-`default`, `const`, `enum`, types, and required properties). This is only a
-starting point: edit it when other constraints require a different value.
+`default`, `const`, `enum`, types, and required properties). An unambiguous
+object or array type selects an empty container automatically, or a schema
+suggestion when required contents or a default are available. For ambiguous
+types, choose the value type explicitly. This is only a starting point:
+validation still applies, so constraints such as required properties or
+minimum array length can reject an empty container.
 JSON Schema `enum` values are shown in a read-only combobox. Changes that
 introduce document validation errors or make the schema itself invalid are
 rejected. Existing document validation errors are displayed in the toolbar;

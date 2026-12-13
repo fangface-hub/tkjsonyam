@@ -21,6 +21,7 @@ from jsonyamlcore import (
     validate_data,
     validate_schema,
 )
+from jsonyamlcore.schema import schemas_at_path
 from jsonyamlcore.values import (
     enum_equal as _enum_equal,
     enum_label as _enum_label,
@@ -440,6 +441,51 @@ class JsonYamlEditor(ttk.Frame):
             child = key if isinstance(container, dict) else len(container)
             return schema_default(self._schema, (*path, child))
 
+        def suggested_kind(key: str) -> str:
+            if schema_mode or self._schema is None:
+                return "JSON value"
+            child = key if isinstance(container, dict) else len(container)
+            child_path = (*path, child)
+            candidates = schemas_at_path(self._schema, child_path)
+            types: set[str] = set()
+            ambiguous = False
+            for depth, part in enumerate(child_path):
+                for parent in schemas_at_path(self._schema, child_path[:depth]):
+                    if "oneOf" not in parent and "anyOf" not in parent:
+                        continue
+                    properties = parent.get("properties", {})
+                    direct = (
+                        properties.get(part) if isinstance(part, str)
+                        and isinstance(properties, Mapping)
+                        else parent.get("items") if isinstance(part, int) else None
+                    )
+                    direct_type = direct.get("type") if isinstance(direct, Mapping) else None
+                    if depth != len(child_path) - 1 or not isinstance(direct_type, str):
+                        ambiguous = True
+            for candidate in candidates:
+                if "oneOf" in candidate or "anyOf" in candidate:
+                    ambiguous = True
+                kind = candidate.get("type")
+                if isinstance(kind, str):
+                    types.add(kind)
+                elif isinstance(kind, list):
+                    types.update(kind)
+                elif len(candidates) > 1 and not any(
+                    keyword in candidate for keyword in ("$ref", "allOf", "anyOf", "oneOf")
+                ):
+                    ambiguous = True
+            if ambiguous or len(types) > 1:
+                return ""
+            if types in ({"object"}, {"array"}):
+                value = suggested(key)
+                if value == {} and types == {"object"}:
+                    return "Empty object"
+                if value == [] and types == {"array"}:
+                    return "Empty array"
+                if isinstance(value, (dict, list)):
+                    return "Schema suggestion"
+            return "JSON value"
+
         label = tree.item(selected[0], "text")
         dialog = _AddDialog(
             self,
@@ -451,6 +497,9 @@ class JsonYamlEditor(ttk.Frame):
                 else f'Add child key to "{label}"'
             ),
             schema_property=schema_mode and _is_schema_properties_path(source, path),
+            suggested_kind=(
+                suggested_kind if not schema_mode and self._schema is not None else None
+            ),
         )
         if dialog.result is None:
             return
@@ -539,12 +588,13 @@ class JsonYamlEditor(ttk.Frame):
 class _AddDialog(simpledialog.Dialog):
     def __init__(
         self, parent, is_object: bool, names: list[str], suggested, *, title: str,
-        schema_property: bool = False,
+        schema_property: bool = False, suggested_kind=None,
     ):
         self.is_object = is_object
         self.names = names
         self.suggested = suggested
         self.schema_property = schema_property
+        self.suggested_kind = suggested_kind
         super().__init__(parent, title=title)
 
     def body(self, master):
@@ -559,39 +609,80 @@ class _AddDialog(simpledialog.Dialog):
                 self.name.insert(0, self.names[0])
             if not self.schema_property:
                 self.name.bind("<<ComboboxSelected>>", self._suggest)
+                if self.suggested_kind is not None:
+                    self.name.bind("<KeyRelease>", self._name_changed)
+        if not self.schema_property:
+            ttk.Label(master, text="Value type:").grid(row=1, column=0, sticky="w")
+            self.kind = ttk.Combobox(
+                master, values=("JSON value", "Empty object", "Empty array"),
+                state="readonly",
+            )
+            self.kind.grid(row=1, column=1, sticky="ew")
+            self.kind.bind("<<ComboboxSelected>>", self._update_value_state)
         ttk.Label(
             master, text="Type (or JSON schema):" if self.schema_property else "Value (JSON):"
-        ).grid(row=1, column=0, sticky="w")
+        ).grid(row=2, column=0, sticky="w")
         self.value = (
             ttk.Combobox(master, values=_SCHEMA_TYPES, width=50)
             if self.schema_property else ttk.Entry(master, width=50)
         )
-        self.value.grid(row=1, column=1, sticky="ew")
+        self.value.grid(row=2, column=1, sticky="ew")
         self.error = StringVar(master)
-        ttk.Label(master, textvariable=self.error).grid(row=2, column=0, columnspan=2, sticky="w")
+        ttk.Label(master, textvariable=self.error).grid(row=3, column=0, columnspan=2, sticky="w")
         master.columnconfigure(1, weight=1)
         self._suggest()
-        return self.name if self.is_object else self.value
+        return self.name if self.is_object else (
+            self.value if self.schema_property else self.kind
+        )
 
     def _suggest(self, _event=None) -> None:
         key = self.name.get() if self.is_object else ""
+        self._suggested_key = key
+        if not self.schema_property:
+            kind = self.suggested_kind(key) if self.suggested_kind else "JSON value"
+            choices: tuple[str, ...] = ("JSON value", "Empty object", "Empty array")
+            if kind == "Schema suggestion":
+                choices += ("Schema suggestion",)
+            self.kind.configure(values=choices)
+            self.kind.set(kind)
+            self.value.configure(state="normal")
+            self.value.delete(0, "end")
+            if kind in ("JSON value", "Schema suggestion"):
+                self.value.insert(0, json.dumps(self.suggested(key), ensure_ascii=False))
+            self._update_value_state()
+            return
         self.value.delete(0, "end")
-        value = "string" if self.schema_property else json.dumps(
-            self.suggested(key), ensure_ascii=False
-        )
-        self.value.insert(0, value)
+        self.value.insert(0, "string")
+
+    def _name_changed(self, _event=None) -> None:
+        if self.name.get() != self._suggested_key:
+            self._suggest()
+
+    def _update_value_state(self, _event=None) -> None:
+        self.value.configure(state="normal" if self.kind.get() == "JSON value" else "disabled")
 
     def validate(self) -> bool:
         try:
             def reject_constant(value: str) -> None:
                 raise ValueError(f"Invalid JSON value: {value}")
 
-            text = self.value.get()
-            value = (
-                {"type": text}
-                if self.schema_property and text in _SCHEMA_TYPES
-                else json.loads(text, parse_constant=reject_constant)
-            )
+            value: Any
+            if not self.schema_property and self.kind.get() == "Empty object":
+                value = {}
+            elif not self.schema_property and self.kind.get() == "Empty array":
+                value = []
+            elif not self.schema_property and self.kind.get() == "Schema suggestion":
+                key = self.name.get() if self.is_object else ""
+                value = self.suggested(key)
+            elif not self.schema_property and not self.kind.get():
+                raise ValueError("Select a value type.")
+            else:
+                text = self.value.get()
+                value = (
+                    {"type": text}
+                    if self.schema_property and text in _SCHEMA_TYPES
+                    else json.loads(text, parse_constant=reject_constant)
+                )
         except ValueError as error:
             self.error.set(str(error))
             return False
