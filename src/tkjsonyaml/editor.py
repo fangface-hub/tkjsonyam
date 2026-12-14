@@ -6,7 +6,7 @@ import copy
 import json
 from collections.abc import Mapping
 from typing import Any
-from tkinter import BooleanVar, StringVar, Text, Toplevel, simpledialog, ttk
+from tkinter import BooleanVar, Label, StringVar, Text, Toplevel, simpledialog, ttk
 
 from tkinterex import ComboboxEx
 from treeviewex import TreeviewEx
@@ -71,6 +71,46 @@ class _EditableTreeview(TreeviewEx):
         self.column("#1", width=260)
         self.column("#2", width=90)
         self.set_readonly_column("#2")
+        self._tip: Toplevel | None = None
+        self._tip_row = ""
+        self._tip_job: str | None = None
+        if not schema_mode:
+            self.bind("<Motion>", self._on_motion, add="+")
+            self.bind("<Leave>", self._hide_tip, add="+")
+            self.bind("<ButtonPress>", self._hide_tip, add="+")
+
+    def _on_motion(self, event) -> None:
+        row = self.identify_row(event.y)
+        if row == self._tip_row and self._tip is not None:
+            return
+        self._hide_tip()
+        self._tip_row = row
+        if row:
+            self._tip_job = self.after(
+                500, self._show_tip, row, event.x_root + 12, event.y_root + 16
+            )
+
+    def _show_tip(self, row: str, x: int, y: int) -> None:
+        self._tip_job = None
+        text = self.editor._schema_tooltip(self.editor._paths.get(row))
+        if not text:
+            return
+        self._tip = Toplevel(self)
+        self._tip.wm_overrideredirect(True)
+        self._tip.wm_geometry(f"+{x}+{y}")
+        Label(
+            self._tip, text=text, justify="left", background="#ffffe0",
+            relief="solid", borderwidth=1, wraplength=400, padx=4, pady=2,
+        ).pack()
+
+    def _hide_tip(self, _event=None) -> None:
+        if self._tip_job is not None:
+            self.after_cancel(self._tip_job)
+            self._tip_job = None
+        if self._tip is not None:
+            self._tip.destroy()
+            self._tip = None
+        self._tip_row = ""
 
     def start_edit(self, cell_id_pair: tuple) -> bool:
         if self.schema_mode and self.editor.schema_readonly:
@@ -379,6 +419,33 @@ class JsonYamlEditor(ttk.Frame):
             tree.set_combobox_cell((item, "#1"), values=options)
         elif isinstance(value, bool):
             tree.set_combobox_cell((item, "#1"), values=["true", "false"])
+
+    def _schema_tooltip(self, path: tuple[str | int, ...] | None) -> str:
+        """Build tooltip text from schema title/description/etc. at ``path``."""
+        if self._schema is None or path is None:
+            return ""
+        lines: list[str] = []
+        for fragment in schemas_at_path(self._schema, path):
+            for key in ("title", "description"):
+                value = fragment.get(key)
+                if isinstance(value, str) and value not in lines:
+                    lines.append(value)
+            kind = fragment.get("type")
+            if kind is not None:
+                text = "type: " + (
+                    ", ".join(map(str, kind)) if isinstance(kind, list) else str(kind)
+                )
+                if text not in lines:
+                    lines.append(text)
+            if isinstance(fragment.get("enum"), list):
+                text = "enum: " + ", ".join(_enum_label(v) for v in fragment["enum"])
+                if text not in lines:
+                    lines.append(text)
+            if "default" in fragment:
+                text = f"default: {json.dumps(fragment['default'], ensure_ascii=False)}"
+                if text not in lines:
+                    lines.append(text)
+        return "\n".join(lines)
 
     def _enum_values(self, path: tuple[str | int, ...]) -> list[Any]:
         if self._schema is None:
